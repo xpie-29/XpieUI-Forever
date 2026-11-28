@@ -16,3 +16,17 @@ list.
   timers and similar) in its footer row. In the bottom anchor the first Step N
   row now sits in that row, so a running timer may overlap it. To check, start
   a timed quest or anything else that shows a RestedXP timer bar.
+
+## Zygor
+
+- **Flipped window ("resize up").** The bottom row, with the step counter
+  and icons, only moves in Zygor's normal top-down window. With Zygor's
+  "resize up" option on, the window keeps Zygor's own layout. Check that
+  turning the option on and off switches cleanly between the two.
+- **Progress bar turned off.** The row sits where the list's bottom used to
+  be, and the progress bar keeps its old place. With Zygor's progress bar
+  option off, check that the space under the row looks right.
+- **No guide loaded.** Zygor hides the toolbar (now the bottom row) and the
+  list when no guide is loaded. The row's art should hide with it.
+- **Tabs at the 200px minimum.** Zygor folds guide tabs into its "more"
+  button when they don't fit. Check several open guides at 200px.
