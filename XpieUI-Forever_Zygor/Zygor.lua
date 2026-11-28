@@ -750,7 +750,9 @@ end
 -- steps and their highlights stay clear of its border. It hides with the
 -- list and sits one level above the main panel, under the steps.
 -- ---------------------------------------------------------------------------
-local LIST_PAD = 6
+local LIST_PAD   = 6
+local TAB_DROP   = 2   -- tab strip this far under the header bar
+local LIST_RAISE = 3   -- list box this far up into the tab strip's bottom
 
 local function ListStyle()
     return {
@@ -853,10 +855,16 @@ local function LayOutRow(frame)
     -- inside it. Zygor's list height is kept: its top is now D + LIST_PAD px
     -- under the window's top (D: title bar + tabs), so its bottom, measured
     -- from the window's bottom, is Zygor's plus the difference.
-    local D = titleBar:GetHeight() + tabs:GetHeight()
+    -- The tab strip drops TAB_DROP px off the header bar, and the box rises
+    -- LIST_RAISE px into the strip's bottom (Zygor's strip is 3px taller than
+    -- its tabs), so the tabs sit right on the box.
+    tabs:ClearAllPoints()
+    tabs:SetPoint("TOPLEFT", titleBar, "BOTTOMLEFT", tl[3], -TAB_DROP)
+    tabs:SetPoint("TOPRIGHT", titleBar, "BOTTOMRIGHT", br[3], -TAB_DROP)
+    local D = titleBar:GetHeight() + TAB_DROP + tabs:GetHeight() - LIST_RAISE
     local bottom = br[4] + (-tl[4]) - D - LIST_PAD
     scroll:ClearAllPoints()
-    scroll:SetPoint("TOPLEFT", tabs, "BOTTOMLEFT", LIST_PAD, -LIST_PAD)
+    scroll:SetPoint("TOPLEFT", tabs, "BOTTOMLEFT", LIST_PAD, LIST_RAISE - LIST_PAD)
     scroll:SetPoint("BOTTOMRIGHT", border, "BOTTOMRIGHT", br[3] - LIST_PAD, bottom)
 
     -- The row: right under the list box.
