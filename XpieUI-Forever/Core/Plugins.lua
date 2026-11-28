@@ -70,9 +70,7 @@ local function MigrateEnabled(plugin)
     local wasOff = plugin.db.enabled == false
     plugin.db.enabled = nil
     if wasOff and plugin.module then
-        plugin.active = false
-        C_AddOns.DisableAddOn(plugin.module)
-        C_AddOns.SaveAddOns()
+        addon:TurnOffModule(plugin)
         turnedOff[#turnedOff + 1] = plugin.title
     end
 end
