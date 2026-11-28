@@ -217,17 +217,20 @@ local function ApplyStep(stepframe)
     if not x then return end
     local number = stepframe.number
     local xpie = XpieStyle()
-    -- RestedXP decides the label's alpha only when it builds the steps
-    -- (SetStep); its text-only relayout (UpdateText) reuses pooled frames for
-    -- other steps without resetting it, so a label can be left at 0. Ours
-    -- applies RestedXP's own rule every time: no label for a sticky step
-    -- without a title, or for a step it has hidden (frame alpha 0).
+    -- RestedXP hides the label (alpha 0) on sticky steps without a title;
+    -- its relayout (UpdateText) still writes "Step N" into it. In our style
+    -- every step on screen gets its label: shown whenever the step is
+    -- (frame alpha > 0) and the label has text. Original keeps RestedXP's.
     if xpie then
-        local step = stepframe.step
-        local title = step and (step.sticky and (step.title or "") or (step.title or "x")) or ""
-        local want = (title ~= "" and stepframe:GetAlpha() > 0) and 1 or 0
+        local label = number.text and number.text:GetText()
+        local want = (label and label ~= "" and stepframe:GetAlpha() > 0) and 1 or 0
         if number:GetAlpha() ~= want then number:SetAlpha(want) end
+    elseif stepframe.xuiLabel then
+        local step = stepframe.step
+        local title = step and (step.sticky and (step.title or "") or "Step") or ""
+        number:SetAlpha(title ~= "" and 1 or 0)
     end
+    stepframe.xuiLabel = xpie
     local labelShown = number:GetAlpha() > 0
     x.row:SetHeight(number:GetHeight() or 17)
     x.row:SetShown(xpie and labelShown)
@@ -1007,7 +1010,8 @@ core:RegisterCommand("rxp", function()
             core:Print(("  step %d (frame alpha %.2f): label %q alpha %.2f, bar %s, art %s, tip %s, offset %.1f"):format(
                 i, stepframe:GetAlpha(), number and number.text and number.text:GetText() or "", number and number:GetAlpha() or -1,
                 tostring(x ~= nil and x.row:IsShown()), tostring(x ~= nil and x.art ~= nil and x.art:GetHeight()),
-                tostring(stepframe.step and stepframe.step.tip or false), placeY))
+                tostring(stepframe.step and stepframe.step.tip or false)
+                    .. ", sticky " .. tostring(stepframe.step and stepframe.step.sticky or false), placeY))
         end
     end
 end,"Check the RestedXP module can see RestedXP (testing)")
