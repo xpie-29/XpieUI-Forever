@@ -19,18 +19,15 @@ local addonName = ...
 local core = XpieUI
 
 -- Quest-window addons this module can't run beside. Folder names: used to
--- find them and in the text the player reads. To cover another one, add it
--- here; the choice window and the Quest Module setting follow.
-local INCOMPATIBLE = {
-    "DialogueUI",
-    "Immersion",
-}
+-- find them and in the text the player reads. Listed in the shell
+-- (INCOMPATIBLE in Core/Plugins.lua), which needs them while this module is
+-- off; to cover another one, add it there. The choice window, the Quest
+-- Module setting and the General page's Quest Windows switch follow.
+local INCOMPATIBLE = core:GetIncompatible(addonName)
 
--- Camera addons the Speaker Camera stands down for (it would fight their
--- camera settings). Folder names, also shown in the setting's text.
-local CAMERA_ADDONS = {
-    "DynamicCam",
-}
+-- Camera addons the Speaker Camera stands down for: listed in the shell
+-- (Core/CameraRecovery.lua), whose crash recovery needs them too.
+local CAMERA_ADDONS = core.CAMERA_ADDONS
 
 local plugin = core:RegisterPlugin("quest", {
     module      = addonName,
@@ -45,7 +42,8 @@ local plugin = core:RegisterPlugin("quest", {
         spokenLight = "ffffff",   -- Parchment Highlight: white: Spoken's deep red
         spokenDark  = "ffd100",   -- Dark Highlight: Spoken's gold
         -- cameraBaseline: the player's own camera settings, saved at each clean
-        -- logout, to put right a crash mid-conversation (Camera.lua)
+        -- logout, to put right a crash mid-conversation (the shell's
+        -- Core/CameraRecovery.lua)
         -- point: { left, top } of the windows in UIParent units (absent =
         -- where Blizzard puts them). Set by dragging or Move Windows.
     },
@@ -76,18 +74,9 @@ end
 function plugin:InstalledOthers() return Filter(IsInstalled) end
 function plugin:LoadedOthers() return Filter(IsLoaded) end
 
--- A camera addon loaded, or enabled for this character (at our own load,
--- one that loads after us isn't loaded yet).
+-- A camera addon loaded, or enabled for this character (the shell's).
 function plugin:CameraAddonPresent()
-    local character = UnitName("player")
-    for _, name in ipairs(CAMERA_ADDONS) do
-        if IsLoaded(name) then return true end
-        if IsInstalled(name) and C_AddOns.GetAddOnEnableState then
-            local ok, state = pcall(C_AddOns.GetAddOnEnableState, name, character)
-            if ok and (tonumber(state) or 0) > 0 then return true end
-        end
-    end
-    return false
+    return core:CameraAddonPresent()
 end
 
 function plugin:OtherAddonLoaded()
@@ -134,7 +123,7 @@ function plugin:UseOtherAddon(chosen)
         ReloadUI()
     else
         core:RefreshSettings()   -- nothing hooked: no "reload needed" notice
-        core:Print(("Quest windows: using %s. To switch back, turn Quest Windows on in /xui or the AddOns list."):format(chosen))
+        core:Print(("Quest windows: using %s. To switch back, turn Quest Windows on on the General page of /xui and reload: that turns %s off too. Turning Quest Windows on in the AddOns list instead, turn %s off there as well."):format(chosen, chosen, chosen))
     end
 end
 

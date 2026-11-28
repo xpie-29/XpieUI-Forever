@@ -140,6 +140,7 @@ local eventFrame = CreateFrame("Frame")
 eventFrame:RegisterEvent("ADDON_LOADED")
 eventFrame:RegisterEvent("PLAYER_LOGIN")
 eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+eventFrame:RegisterEvent("PLAYER_LOGOUT")
 
 eventFrame:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" then
@@ -147,6 +148,8 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
             XpieUIForeverDB = type(XpieUIForeverDB) == "table" and XpieUIForeverDB or {}
             CopyDefaults(XpieUIForeverDB, addon.defaults)
             addon:OnShellLoaded()
+            -- Camera crash recovery runs whether or not the Quest module is on.
+            addon:SafeCall(addon.RecoverCamera, addon)
         else
             addon:OnOtherAddonLoaded(arg1)
         end
@@ -158,5 +161,10 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "PLAYER_REGEN_ENABLED" and addon.applyPending then
         addon.applyPending = nil
         addon:ApplyAll()
+    elseif event == "PLAYER_LOGOUT" then
+        -- The only logout handler, so the order is fixed: the plugins put
+        -- things back (the camera), then the camera baseline is saved.
+        addon:OnPlayerLogout()
+        addon:SafeCall(addon.SaveCameraBaseline, addon)
     end
 end)
