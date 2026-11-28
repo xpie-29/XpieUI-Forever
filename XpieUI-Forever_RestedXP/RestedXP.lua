@@ -1064,6 +1064,40 @@ local function StyleMini(widget)
     m.box:SetActive(xpie and not hidden)
 end
 
+-- Shrink to fit: RestedXP sizes each window to max(title tab width + 10,
+-- its icon grid) (Targeting.lua ResizeTargetsFrame, ActiveItemFrame.lua
+-- UpdateItemFrame). Our title row spans the window, so that would only ever
+-- grow; after each of its SetWidth calls the width becomes the grid (same
+-- maths, from the icons shown) or the label, whichever is wider.
+local TARGETS_PER_ROW, ICON_STEP = 4, 27
+local settingMiniWidth = false
+
+local function CountShown(buttons)
+    local n = 0
+    for _, b in ipairs(buttons or {}) do if b:IsShown() then n = n + 1 end end
+    return n
+end
+
+local function FitMiniWidth(widget)
+    local frame, title = widget.frame, widget.title
+    if settingMiniWidth or not (frame and XpieStyle()) then return end
+    local grid
+    if widget.buttonList then   -- Active Items: one row
+        grid = CountShown(widget.buttonList) * ICON_STEP + 8
+    else                        -- Active Targets: rows of four, enemies and friends
+        local e = math.min(CountShown(widget.enemyTargetButtons), TARGETS_PER_ROW)
+        local f = math.min(CountShown(widget.friendlyTargetButtons), TARGETS_PER_ROW)
+        grid = math.max(e > 0 and e * ICON_STEP + 10 or 0, f > 0 and f * ICON_STEP + 10 or 0)
+    end
+    local label = title and title.text and (title.text:GetStringWidth() + 2 * STEP_INSET) or 0
+    local want = math.max(grid, label)
+    if want > 0 and math.abs(frame:GetWidth() - want) > 0.5 then
+        settingMiniWidth = true
+        widget:SetWidth(want)
+        settingMiniWidth = false
+    end
+end
+
 local function ApplyMiniWindows()
     for _, widget in ipairs(MiniWidgets()) do
         if not miniWindows[widget] then
@@ -1073,8 +1107,10 @@ local function ApplyMiniWindows()
                     if XpieStyle() then StyleMini(self) end
                 end)
             end
+            if widget.SetWidth then hooksecurefunc(widget, "SetWidth", FitMiniWidth) end
         end
         StyleMini(widget)
+        FitMiniWidth(widget)
     end
 end
 
