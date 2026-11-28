@@ -1,15 +1,24 @@
 -- RestedXP.lua  (XpieUI-Forever_RestedXP module)
 -- RestedXP Guides (RXPGuides) in the native WoW Forever style. Style "xpieui"
 -- (default):
---   * the guide window's own backgrounds and borders transparent, its banner
---     art, logo and class icon hidden
+--   * RestedXP's own backgrounds and borders transparent; its banner art,
+--     logo, class icon and resize grip hidden (the grip still works)
 --   * a native background panel behind the whole window (Core/Panels.lua),
 --     its gold header bar on top titled "RestedXP"
---   * the guide-name bar as a tracker section header (the art behind "Quests"):
---     the guide name on one line, left, in gold, the bar moved up so it no
---     longer overlaps the top of the step list (RestedXP hid that overlap
+--   * the guide-name bar as a tracker section header (the art behind
+--     "Quests"): the name on one line, left, in gold, the bar moved up so it
+--     no longer overlaps the top of the step list (RestedXP hid that overlap
 --     under its banner art)
---   * step boxes in RestedXP's theme colours at an adjustable opacity, no edges
+--   * the step list in a tooltip-style box, with its own background and
+--     border opacity; its rows tinted at the Step Box Opacity
+--   * each current step: its "Step N" label on the same section-header art,
+--     and a box behind the step's text only
+--   * the step list's scrollbar like the Zygor module's (Zygor's own
+--     Starlight scrollbar art, read from Zygor's folder when Zygor is
+--     installed; a flat grey thumb otherwise)
+--   * every fill in Zygor's Starlight step colour, #202020
+-- Style "original" leaves RestedXP's look alone (restored live).
+-- RestedXP's text already uses Blizzard's font (its themes take GameFontNormal's).
 --
 -- RestedXP's two layouts ("Anchor" in its settings, and it flips by itself
 -- near the screen edge): the current steps (CurrentStepFrame) sit either
@@ -17,20 +26,20 @@
 --   bottom  below RXPFrame (under the footer)
 -- so the panel attaches to our own span frame, re-anchored to cover the
 -- guide-name bar, step list and current steps whenever RestedXP moves them.
--- Style "original" leaves RestedXP's look alone (restored live).
--- RestedXP's text already uses Blizzard's font (its themes take GameFontNormal's).
 --
 -- RestedXP internals used (checked against RXPGuides v4.11.40):
 --   _G.RXP                      RestedXP's addon table ("debug purposes", set at load)
 --   RXP.RXPFrame (global RXPFrame, GuideWindow.lua), the v1 guide window:
 --     .BottomFrame / .GuideName / .Footer   BackdropTemplate frames
---     .GuideName.bg / .icon / .text, .Footer.bg
---     .CurrentStepFrame.framePool[i] (+ .number)   current steps
---     .ScrollChild.framePool[i]                    the step list
+--     .GuideName.bg / .icon / .classIcon / .text, .Footer.bg / .icon (grip)
+--     .ScrollFrame.ScrollBar (UIPanelScrollFrameTemplate)
+--     .CurrentStepFrame.framePool[i] (+ .number, .number.text)   current steps
+--     .ScrollChild.framePool[i] (.bottom = true)                  the step list
 --   RXPFrame:UpdateSubTheme()   re-themes the window (backdrops, banner, logo)
+--   RXPFrame.UpdateScrollBar()  re-textures the scrollbar
 --   RXP.SetStep / RXP:LoadGuide build or re-colour the step frames (pooled)
---   RXP.colors (the active theme): background, bottomFrameBG, textColor
---   RXP.v2:IsEnabled()          RestedXP's beta "V2" window: not styled yet
+--   RXP.colors (the active theme): background, bottomFrameBG, bottomFrameHighlight
+--   RXP.v2:IsEnabled()          RestedXP's beta "V2" window: not styled
 -- RestedXP builds the v1 window when its files load and themes it on its own
 -- ADDON_LOADED. None of these frames is secure, so styling is safe in combat.
 --
@@ -42,6 +51,15 @@ local core = XpieUI
 
 local TARGET = "RXPGuides"
 
+-- Zygor's Starlight style (the Zygor default): step colour, scrollbar art.
+local STEP_COLOR  = { 0x20 / 255, 0x20 / 255, 0x20 / 255 }   -- #202020
+local HOVER_COLOR = { 0x40 / 255, 0x40 / 255, 0x40 / 255 }   -- a list row under the mouse
+local SCROLL_COLOR = { 0x66 / 255, 0x66 / 255, 0x66 / 255 }  -- #666666
+local ZYGOR = "ZygorGuidesViewerForever"
+local ZYGOR_ART = "Interface\\AddOns\\" .. ZYGOR .. "\\Skins\\Default\\Starlight\\"
+
+local SECTION_HEADER_ATLAS = "UI-QuestTracker-Secondary-Objective-Header"
+
 -- RestedXP's panel defaults: the core's, titled "RestedXP".
 local PANEL_DEFAULTS = CopyTable(core.PANEL_DEFAULTS)
 PANEL_DEFAULTS.title = "RestedXP"
@@ -49,13 +67,15 @@ PANEL_DEFAULTS.title = "RestedXP"
 local plugin = core:RegisterPlugin("restedxp", {
     module      = addonName,
     title       = "RestedXP Guides",
-    description = "RestedXP's guide window in Blizzard's native style: transparent window, native panel and see-through step boxes.",
+    description = "RestedXP's guide window in Blizzard's native style: native panel, tooltip-style step list, section headers and Zygor-style scrollbar.",
     addon       = TARGET,
     defaults = {
         -- "xpieui": native style. "original": leave RestedXP's look alone.
-        style     = "xpieui",
-        stepAlpha = 50,     -- step box tint, %
-        panel     = PANEL_DEFAULTS,   -- deep-copied into the saved settings
+        style       = "xpieui",
+        stepAlpha   = 50,    -- step boxes and list rows, %
+        listOpacity = 80,    -- step list box background, %
+        listBorder  = 100,   -- step list box border, %
+        panel       = PANEL_DEFAULTS,   -- deep-copied into the saved settings
     },
 })
 
@@ -77,52 +97,199 @@ local function XpieStyle()
     return plugin.db and plugin.db.style == "xpieui" and Window() ~= nil and not V2()
 end
 
+local function StepAlpha()
+    return (plugin.db.stepAlpha or 50) / 100
+end
+
+local function SectionArtInfo()
+    return C_Texture.GetAtlasInfo(SECTION_HEADER_ATLAS)
+end
+
+-- Section-header art spanning `region`, centred on it vertically. The atlas is
+-- wider than the tracker's 260px header frame; the extra overhangs both ends,
+-- as in the tracker. nil when the art is missing in this client.
+local function CreateSectionArt(owner, region, sublevel)
+    local info = SectionArtInfo()
+    if not info then return nil end
+    local art = owner:CreateTexture(nil, "BACKGROUND", nil, sublevel or 1)
+    art:SetAtlas(SECTION_HEADER_ATLAS, false)
+    local overhang = info.width and math.max(0, (info.width - 260) / 2) or 0
+    art:SetPoint("LEFT", region, "LEFT", -overhang, 0)
+    art:SetPoint("RIGHT", region, "RIGHT", overhang, 0)
+    art:SetHeight(info.height or 26)
+    return art
+end
+
+local function SameColor(r, g, b, color)
+    return color and r and math.abs(r - color[1]) < 0.01 and math.abs(g - color[2]) < 0.01
+        and math.abs(b - color[3]) < 0.01
+end
+
 -- ---------------------------------------------------------------------------
--- Backdrops: RestedXP's colour kept, alpha ours. "chrome" frames go fully
--- transparent; "step" frames take the Step Box Opacity. Each frame's own
--- SetBackdropColor is post-hooked, so RestedXP's re-colouring (theme changes,
--- hover highlight on the step list) keeps our alpha.
+-- Backdrops. Each frame's own SetBackdropColor / SetBackdropBorderColor is
+-- post-hooked, so RestedXP's re-colouring keeps ours:
+--   "window"   BottomFrame, GuideName, Footer   transparent
+--   "current"  current step frames and labels  transparent (we draw the box)
+--   "row"      step list rows                  #202020 at Step Box Opacity,
+--                                              lighter while RestedXP shows
+--                                              its hover highlight
+-- Borders always transparent.
 -- ---------------------------------------------------------------------------
 local clearing = false     -- re-entrancy guard for the setter post-hooks
-local kinds = {}           -- [frame] = "chrome" | "step"
+local kinds = {}           -- [frame] = "window" | "current" | "row"
 
-local function StyleBackdrop(f)
-    if clearing or not XpieStyle() or not (f and f.GetBackdropColor) then return end
-    local alpha = kinds[f] == "step" and (plugin.db.stepAlpha or 50) / 100 or 0
+local function SetFill(f, hover)
     clearing = true
-    local r, g, b = f:GetBackdropColor()
-    if r then f:SetBackdropColor(r, g, b, alpha) end
-    local br, bg, bb = f:GetBackdropBorderColor()
-    if br then f:SetBackdropBorderColor(br, bg, bb, 0) end
+    if kinds[f] == "row" then
+        local c = hover and HOVER_COLOR or STEP_COLOR
+        f:SetBackdropColor(c[1], c[2], c[3], StepAlpha())
+    else
+        local r, g, b = f:GetBackdropColor()
+        if r then f:SetBackdropColor(r, g, b, 0) end
+    end
     clearing = false
+end
+
+local function ClearBorder(f)
+    clearing = true
+    local r, g, b = f:GetBackdropBorderColor()
+    if r then f:SetBackdropBorderColor(r, g, b, 0) end
+    clearing = false
+end
+
+-- RestedXP just set this colour: hover is when it matches its highlight.
+local function OnSetColor(f, r, g, b)
+    if clearing or not XpieStyle() then return end
+    local rxp = RXP()
+    SetFill(f, kinds[f] == "row" and SameColor(r, g, b, rxp and rxp.colors and rxp.colors.bottomFrameHighlight))
+    ClearBorder(f)
+end
+
+local function OnSetBorder(f)
+    if clearing or not XpieStyle() then return end
+    ClearBorder(f)
 end
 
 local function Track(f, kind)
     if not (f and f.SetBackdropColor) then return end
     if not kinds[f] then
-        hooksecurefunc(f, "SetBackdropColor", StyleBackdrop)
-        hooksecurefunc(f, "SetBackdropBorderColor", StyleBackdrop)
+        hooksecurefunc(f, "SetBackdropColor", OnSetColor)
+        hooksecurefunc(f, "SetBackdropBorderColor", OnSetBorder)
     end
     kinds[f] = kind
+end
+
+local function Restyle(f)
+    if not f.GetBackdropColor then return end
+    SetFill(f, kinds[f] == "row" and f:IsMouseOver() and f:IsVisible())
+    ClearBorder(f)
+end
+
+-- ---------------------------------------------------------------------------
+-- Current steps: the "Step N" label on section-header art, a #202020 box
+-- behind the step's text only. RestedXP pins the label at the frame's
+-- top-left, 7px in and 5px above it (GuideWindow.lua); our label row (a
+-- plain frame at the step frame's own level, under the label's text) spans
+-- the step's width at the label's height, and the text box starts under it.
+-- When a step has no title RestedXP hides the label (alpha 0): then no row,
+-- and the box starts at the frame's top.
+-- ---------------------------------------------------------------------------
+local function DecorateStep(stepframe)
+    if stepframe.xui then return stepframe.xui end
+    local number = stepframe.number
+    if not number then return nil end
+    local x = {}
+    x.row = CreateFrame("Frame", nil, stepframe)
+    x.row:SetFrameLevel(stepframe:GetFrameLevel())
+    x.row:EnableMouse(false)
+    -- Left and top follow the label; right is the frame's right edge at the
+    -- label's top (RestedXP's 5px), so the two anchors agree.
+    x.row:SetPoint("TOPLEFT", number, "TOPLEFT", -7, 0)
+    x.row:SetPoint("TOPRIGHT", stepframe, "TOPRIGHT", 0, 5)
+    x.art = CreateSectionArt(x.row, x.row, 1)
+    x.box = stepframe:CreateTexture(nil, "BACKGROUND", nil, -1)
+    stepframe.xui = x
+    return x
+end
+
+local function ApplyStep(stepframe)
+    local x = DecorateStep(stepframe)
+    if not x then return end
+    local number = stepframe.number
+    local xpie = XpieStyle()
+    local labelShown = number:GetAlpha() > 0
+    x.row:SetHeight(number:GetHeight() or 17)
+    x.row:SetShown(xpie and labelShown)
+    x.box:SetShown(xpie)
+    if xpie then
+        x.box:ClearAllPoints()
+        if labelShown then
+            x.box:SetPoint("TOPLEFT", x.row, "BOTTOMLEFT")
+        else
+            x.box:SetPoint("TOPLEFT", stepframe, "TOPLEFT")
+        end
+        x.box:SetPoint("BOTTOMRIGHT", stepframe, "BOTTOMRIGHT")
+        x.box:SetColorTexture(STEP_COLOR[1], STEP_COLOR[2], STEP_COLOR[3], StepAlpha())
+    end
+    local text = number.text
+    if text then
+        if xpie then
+            text:SetTextColor(NORMAL_FONT_COLOR:GetRGB())
+            text:SetShadowColor(0, 0, 0, 1)
+            text:SetShadowOffset(1, -1)
+        else
+            local rxp = RXP()
+            local color = rxp and rxp.activeTheme and rxp.activeTheme.textColor
+            if color then text:SetTextColor(unpack(color)) end
+        end
+    end
 end
 
 -- Every frame we style, hooked once; new pooled step frames picked up.
 local function TrackFrames()
     local window = Window()
     if not window then return end
-    Track(window.BottomFrame, "chrome")
-    Track(window.GuideName, "chrome")
-    Track(window.Footer, "chrome")
+    Track(window.BottomFrame, "window")
+    Track(window.GuideName, "window")
+    Track(window.Footer, "window")
     local current = window.CurrentStepFrame and window.CurrentStepFrame.framePool
     if current then
         for _, stepframe in pairs(current) do
-            Track(stepframe, "step")
-            Track(stepframe.number, "step")
+            Track(stepframe, "current")
+            Track(stepframe.number, "current")
         end
     end
     local list = window.ScrollChild and window.ScrollChild.framePool
     if list then
-        for _, row in pairs(list) do Track(row, "step") end
+        for _, row in pairs(list) do Track(row, "row") end
+    end
+end
+
+-- Everything we track, ours (XpieUI) or RestedXP's (Original).
+local stripped = false
+local function ApplySteps()
+    TrackFrames()
+    local window = Window()
+    local current = window and window.CurrentStepFrame and window.CurrentStepFrame.framePool
+    if XpieStyle() then
+        for f in pairs(kinds) do Restyle(f) end
+        stripped = true
+    elseif stripped then
+        -- Original style: RestedXP's own colours, at their own alpha.
+        stripped = false
+        if window and window.UpdateSubTheme and not V2() then window:UpdateSubTheme() end
+        local rxp = RXP()
+        local colors = rxp and rxp.colors
+        for f, kind in pairs(kinds) do
+            if colors and kind ~= "window" then
+                local color = kind == "row" and colors.bottomFrameBG or colors.background
+                if color then f:SetBackdropColor(unpack(color)) end
+            end
+            f:SetBackdropBorderColor(1, 1, 1, 1)
+        end
+    end
+    if current then
+        for _, stepframe in pairs(current) do ApplyStep(stepframe) end
     end
 end
 
@@ -135,7 +302,6 @@ end
 --   text       LEFT 29 / RIGHT 0 on the bar, centred, wrapping
 -- RestedXP writes the name as "<guide>\n<subgroup>"; we show it on one line.
 -- ---------------------------------------------------------------------------
-local SECTION_HEADER_ATLAS = "UI-QuestTracker-Secondary-Objective-Header"
 local NAME_HEIGHT = 26     -- our bar: the section header's height, roughly
 local NAME_INSET  = 8      -- text inset, like the tracker's "Quests"
 local RXP_NAME_Y, RXP_NAME_HEIGHT, RXP_TEXT_LEFT = -9, 35, 29
@@ -143,7 +309,7 @@ local RXP_NAME_Y, RXP_NAME_HEIGHT, RXP_TEXT_LEFT = -9, 35, 29
 local nameLayout = false   -- our layout is applied
 local rawName              -- the name as RestedXP last wrote it
 local settingName = false  -- re-entrancy guard for the SetText post-hook
-local sectionArt
+local nameArt
 
 local function ShowName(text)
     if not rawName then return end
@@ -165,21 +331,6 @@ local function HookNameText(text)
         rawName = value
         if XpieStyle() then ShowName(self) end
     end)
-end
-
-local function SectionArt(name)
-    if sectionArt then return sectionArt end
-    local info = C_Texture.GetAtlasInfo(SECTION_HEADER_ATLAS)
-    if not info then return nil end   -- art missing in this client: plain bar
-    sectionArt = name:CreateTexture(nil, "BACKGROUND", nil, 1)
-    sectionArt:SetAtlas(SECTION_HEADER_ATLAS, false)
-    -- The atlas is wider than the tracker's 260px header frame; the extra
-    -- overhangs both ends, as in the tracker.
-    local overhang = info.width and math.max(0, (info.width - 260) / 2) or 0
-    sectionArt:SetPoint("LEFT", name, "LEFT", -overhang, 0)
-    sectionArt:SetPoint("RIGHT", name, "RIGHT", overhang, 0)
-    sectionArt:SetHeight(info.height or NAME_HEIGHT)
-    return sectionArt
 end
 
 local function ApplyNameBar()
@@ -217,13 +368,16 @@ local function ApplyNameBar()
         end
     end
 
-    local art = SectionArt(name)
-    if art then art:SetShown(xpie) end
+    nameArt = nameArt or CreateSectionArt(name, name, 1)
+    if nameArt then nameArt:SetShown(xpie) end
     local alpha = xpie and 0 or 1
     if name.bg then name.bg:SetAlpha(alpha) end
     if name.icon then name.icon:SetAlpha(alpha) end
     if name.classIcon then name.classIcon:SetAlpha(alpha) end
-    if window.Footer and window.Footer.bg then window.Footer.bg:SetAlpha(alpha) end
+    local footer = window.Footer
+    if footer and footer.bg then footer.bg:SetAlpha(alpha) end
+    -- Resize grip invisible; it still resizes.
+    if footer and footer.icon then footer.icon:SetAlpha(alpha) end
 
     if text then
         HookNameText(text)
@@ -237,6 +391,110 @@ local function ApplyNameBar()
             local color = rxp and rxp.activeTheme and rxp.activeTheme.textColor
             if color then text:SetTextColor(unpack(color)) end
         end
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- Scrollbar like Zygor's (ZGV.Skins:AddStyleToBlizzardScrollBar with the
+-- Starlight style): a 40% black track, the thumb drawn as two 16px caps from
+-- scroll-bar.tga in #666666 over a hidden 12x30 thumb, and the arrows from
+-- scroll-arrows.tga (2 columns: up, down; 4 rows: normal, pushed, highlight,
+-- disabled), 16x16. Zygor's files are only read, from Zygor's own folder,
+-- when Zygor is installed; otherwise a flat #666666 thumb and RestedXP's arrows.
+-- RestedXP re-textures the bar in UpdateScrollBar (post-hooked); it only calls
+-- SetTexture, so the Original style resets the tex coords itself.
+-- ---------------------------------------------------------------------------
+local BUTTON_STATES = { "Normal", "Pushed", "Highlight", "Disabled" }
+local scroll   -- { track, top, bottom, thumbSize = {w, h}, buttonSize = {w, h} }
+
+local function ZygorInstalled()
+    local _, _, _, _, reason = C_AddOns.GetAddOnInfo(ZYGOR)
+    return reason ~= "MISSING"
+end
+
+local function ButtonTexture(button, state)
+    return button[state] or (button["Get" .. state .. "Texture"] and button["Get" .. state .. "Texture"](button))
+end
+
+local function StyleArrows(button, column, zygor)
+    if not button then return end
+    for row, state in ipairs(BUTTON_STATES) do
+        local tex = ButtonTexture(button, state)
+        if tex then
+            if zygor then
+                tex:SetTexture(ZYGOR_ART .. "scroll-arrows")
+                tex:SetTexCoord((column - 1) / 2, column / 2, (row - 1) / 4, row / 4)
+            else
+                tex:SetTexCoord(0, 1, 0, 1)
+            end
+        end
+    end
+end
+
+local function ApplyScrollBar()
+    local window = Window()
+    local bar = window and window.ScrollFrame and window.ScrollFrame.ScrollBar
+    local thumb = bar and bar.GetThumbTexture and bar:GetThumbTexture()
+    if not thumb then return end
+    local xpie = XpieStyle()
+    local zygor = ZygorInstalled()
+
+    if not scroll then
+        scroll = {}
+        scroll.track = bar:CreateTexture(nil, "BACKGROUND")
+        scroll.track:SetAllPoints(bar)
+        scroll.track:SetColorTexture(0, 0, 0, 0.4)
+        scroll.top = bar:CreateTexture(nil, "ARTWORK", nil, 1)
+        scroll.bottom = bar:CreateTexture(nil, "ARTWORK", nil, 1)
+        scroll.thumbSize = { thumb:GetSize() }
+        local up = bar.ScrollUpButton
+        scroll.buttonSize = up and { up:GetSize() }
+    end
+
+    local up, down = bar.ScrollUpButton, bar.ScrollDownButton
+    scroll.track:SetShown(xpie)
+    if xpie then
+        thumb:SetSize(12, 30)
+        thumb:SetAlpha(0)
+        local top, bottom = scroll.top, scroll.bottom
+        top:ClearAllPoints()
+        bottom:ClearAllPoints()
+        if zygor then
+            top:SetTexture(ZYGOR_ART .. "scroll-bar")
+            top:SetTexCoord(0, 1, 0, 1 / 4)
+            top:SetPoint("TOP", thumb, "TOP")
+            top:SetSize(12, 16)
+            bottom:SetTexture(ZYGOR_ART .. "scroll-bar")
+            bottom:SetTexCoord(0, 1, 2 / 4, 3 / 4)
+            bottom:SetPoint("BOTTOM", thumb, "BOTTOM")
+            bottom:SetSize(12, 16)
+            top:SetVertexColor(SCROLL_COLOR[1], SCROLL_COLOR[2], SCROLL_COLOR[3], 1)
+            bottom:SetVertexColor(SCROLL_COLOR[1], SCROLL_COLOR[2], SCROLL_COLOR[3], 1)
+            bottom:Show()
+        else
+            top:SetColorTexture(SCROLL_COLOR[1], SCROLL_COLOR[2], SCROLL_COLOR[3], 1)
+            top:SetPoint("TOPLEFT", thumb, "TOPLEFT", 2, 0)
+            top:SetPoint("BOTTOMRIGHT", thumb, "BOTTOMRIGHT", -2, 0)
+            bottom:Hide()
+        end
+        top:Show()
+        if zygor then
+            if up then up:SetSize(16, 16) end
+            if down then down:SetSize(16, 16) end
+            StyleArrows(up, 1, true)
+            StyleArrows(down, 2, true)
+        end
+    else
+        scroll.top:Hide()
+        scroll.bottom:Hide()
+        thumb:SetAlpha(1)
+        if scroll.thumbSize[1] then thumb:SetSize(scroll.thumbSize[1], scroll.thumbSize[2]) end
+        if scroll.buttonSize and scroll.buttonSize[1] then
+            if up then up:SetSize(scroll.buttonSize[1], scroll.buttonSize[2]) end
+            if down then down:SetSize(scroll.buttonSize[1], scroll.buttonSize[2]) end
+        end
+        StyleArrows(up, 1, false)
+        StyleArrows(down, 2, false)
     end
 end
 
@@ -274,31 +532,24 @@ local function EnsureSpan(window)
     UpdateSpan()
 end
 
--- Everything we track, at our alpha (XpieUI) or RestedXP's (Original).
-local stripped = false
-local function ApplyBackdrops()
-    TrackFrames()
-    if XpieStyle() then
-        for f in pairs(kinds) do StyleBackdrop(f) end
-        stripped = true
-    elseif stripped then
-        -- Original style: RestedXP's own colours, at their own alpha.
-        stripped = false
-        local rxp, window = RXP(), Window()
-        if window and window.UpdateSubTheme and not V2() then window:UpdateSubTheme() end
-        local colors = rxp and rxp.colors
-        if colors then
-            for f, kind in pairs(kinds) do
-                if kind == "step" then
-                    local color = f.bottom and colors.bottomFrameBG or colors.background
-                    if color then f:SetBackdropColor(unpack(color)) end
-                end
-                f:SetBackdropBorderColor(1, 1, 1, 1)
-            end
-        end
-    end
+-- ---------------------------------------------------------------------------
+-- Step list box: a second core panel in the tooltip look around RestedXP's
+-- step list (BottomFrame), filled #202020. It hides with the list (RestedXP
+-- hides the list when the window is collapsed) and sits one level above the
+-- main panel, under the rows.
+-- ---------------------------------------------------------------------------
+local function ListStyle()
+    return {
+        look = "tooltip", header = false, title = "", padding = 0, border = true,
+        opacity = plugin.db.listOpacity or 80,
+        borderOpacity = plugin.db.listBorder or 100,
+        fill = STEP_COLOR,
+    }
 end
 
+-- ---------------------------------------------------------------------------
+-- Hooks and Apply
+-- ---------------------------------------------------------------------------
 local hooked = false
 local function HookRestedXP()
     local rxp, window = RXP(), Window()
@@ -307,21 +558,24 @@ local function HookRestedXP()
     -- Theme re-applied (RestedXP settings, theme change).
     if window.UpdateSubTheme then
         hooksecurefunc(window, "UpdateSubTheme", function()
-            ApplyBackdrops()
+            ApplySteps()
             ApplyNameBar()
         end)
     end
-    -- Step frames built or re-coloured.
-    if rxp.SetStep then hooksecurefunc(rxp, "SetStep", ApplyBackdrops) end
-    if rxp.LoadGuide then hooksecurefunc(rxp, "LoadGuide", ApplyBackdrops) end
+    if window.UpdateScrollBar then hooksecurefunc(window, "UpdateScrollBar", ApplyScrollBar) end
+    -- Step frames built, re-coloured or relabelled.
+    if rxp.SetStep then hooksecurefunc(rxp, "SetStep", ApplySteps) end
+    if rxp.LoadGuide then hooksecurefunc(rxp, "LoadGuide", ApplySteps) end
 end
 
 function plugin:Apply()
     local window = Window()
     if not window then return end
     HookRestedXP()
-    ApplyBackdrops()
+    ApplySteps()
     ApplyNameBar()
+    ApplyScrollBar()
+    local xpie = XpieStyle()
 
     -- Native background panel behind the guide window (see Span above); it
     -- resizes, fades and hides with the window.
@@ -330,7 +584,15 @@ function plugin:Apply()
     self.panel = self.panel or core:CreatePanel()
     self.panel:Attach(self.span)
     self.panel:SetStyle(self.db.panel)
-    self.panel:SetActive(XpieStyle())
+    self.panel:SetActive(xpie)
+
+    if window.BottomFrame then
+        self.listBox = self.listBox or core:CreatePanel()
+        self.listBox:Attach(window.BottomFrame)
+        self.listBox:SetLevelOffset(1)
+        self.listBox:SetStyle(ListStyle())
+        self.listBox:SetActive(xpie)
+    end
 end
 
 -- RestedXP's files have run and its window is themed.
@@ -350,7 +612,7 @@ end
 
 function plugin:GetStatus()
     if self.targetLoaded and V2() then
-        return "|cffffd200RestedXP's V2 (beta) window isn't styled yet|r"
+        return "|cffffd200RestedXP's V2 (beta) window isn't styled|r"
     end
 end
 
@@ -365,17 +627,20 @@ function plugin:BuildSettings(page)
             }
         end,
     })
-    page:Note("XpieUI: RestedXP's guide window in Blizzard's native style: native panel, transparent window and see-through step boxes. Original: RestedXP's own look. Only RestedXP's standard window is styled; its V2 (beta) window keeps its own look.")
+    page:Note("XpieUI: RestedXP's guide window in Blizzard's native style: native panel, section headers, a tooltip-style step list and a Zygor-style scrollbar. Original: RestedXP's own look. Only RestedXP's standard window is styled; its V2 (beta) window keeps its own look.")
 
-    page:Header("XpieUI Style")
-    page:Slider({ key = "stepAlpha", label = "Step Box Opacity", description = "Tint behind each guide step. RestedXP's theme colours are kept.", min = 0, max = 100, step = 5, format = "%d%%" })
+    page:Header("Step List")
+    page:Slider({ key = "listOpacity", label = "List Background", description = "How solid the step list's tooltip-style box is.", min = 0, max = 100, step = 5, format = "%d%%" })
+    page:Slider({ key = "listBorder", label = "List Border", description = "How visible the step list box's tooltip border is.", min = 0, max = 100, step = 5, format = "%d%%" })
+    page:Slider({ key = "stepAlpha", label = "Step Box Opacity", description = "Tint behind the current step's text and each row of the step list, in Zygor's step colour.", min = 0, max = 100, step = 5, format = "%d%%" })
 
     page:PanelStyle(function() return plugin.db.panel end, PANEL_DEFAULTS)
 end
 
 core:RegisterCommand("rxp", function()
     local window = Window()
-    core:Print(("RestedXP: %s, RXP %s, window %s, V2 %s, panel %s"):format(
+    core:Print(("RestedXP: %s, RXP %s, window %s, V2 %s, panel %s, list box %s, Zygor art %s"):format(
         core:GetPluginStatus(plugin), tostring(RXP() ~= nil), tostring(window ~= nil),
-        tostring(V2()), tostring(plugin.panel ~= nil and plugin.panel.frame:IsShown())))
+        tostring(V2()), tostring(plugin.panel ~= nil and plugin.panel.frame:IsShown()),
+        tostring(plugin.listBox ~= nil and plugin.listBox.frame:IsShown()), tostring(ZygorInstalled())))
 end, "Check the RestedXP module can see RestedXP (testing)")
