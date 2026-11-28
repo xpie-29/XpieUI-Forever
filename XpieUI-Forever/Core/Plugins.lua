@@ -17,6 +17,8 @@
 --                                                   -- module's have run; the
 --                                                   -- target's windows aren't built yet
 --       OnLogin     = function(self) end,           -- after PLAYER_LOGIN
+--       OnLogout    = function(self) end,           -- PLAYER_LOGOUT, even when the
+--                                                   -- plugin isn't running
 --       Apply       = function(self) end,           -- re-apply after settings / combat
 --       BuildSettings = function(self, page) end,   -- optional settings sub-page
 --       BuildModuleSettings = function(self, page) return true end, -- optional,
@@ -188,6 +190,13 @@ function addon:OnPlayerLogin()
         if plugin.OnLogin and self:IsPluginRunning(plugin) then
             self:SafeCall(plugin.OnLogin, plugin)
         end
+    end
+end
+
+-- Every loaded plugin, running or not: it may have something to put back.
+function addon:OnPlayerLogout()
+    for _, plugin in ipairs(self.plugins) do
+        if plugin.OnLogout then self:SafeCall(plugin.OnLogout, plugin) end
     end
 end
 

@@ -25,11 +25,9 @@ local core = XpieUI
 -- Module setting and the General page's Quest Windows switch follow.
 local INCOMPATIBLE = core:GetIncompatible(addonName)
 
--- Camera addons the Speaker Camera stands down for (it would fight their
--- camera settings). Folder names, also shown in the setting's text.
-local CAMERA_ADDONS = {
-    "DynamicCam",
-}
+-- Camera addons the Speaker Camera stands down for: listed in the shell
+-- (Core/CameraRecovery.lua), whose crash recovery needs them too.
+local CAMERA_ADDONS = core.CAMERA_ADDONS
 
 local plugin = core:RegisterPlugin("quest", {
     module      = addonName,
@@ -44,7 +42,8 @@ local plugin = core:RegisterPlugin("quest", {
         spokenLight = "ffffff",   -- Parchment Highlight: white: Spoken's deep red
         spokenDark  = "ffd100",   -- Dark Highlight: Spoken's gold
         -- cameraBaseline: the player's own camera settings, saved at each clean
-        -- logout, to put right a crash mid-conversation (Camera.lua)
+        -- logout, to put right a crash mid-conversation (the shell's
+        -- Core/CameraRecovery.lua)
         -- point: { left, top } of the windows in UIParent units (absent =
         -- where Blizzard puts them). Set by dragging or Move Windows.
     },
@@ -75,18 +74,9 @@ end
 function plugin:InstalledOthers() return Filter(IsInstalled) end
 function plugin:LoadedOthers() return Filter(IsLoaded) end
 
--- A camera addon loaded, or enabled for this character (at our own load,
--- one that loads after us isn't loaded yet).
+-- A camera addon loaded, or enabled for this character (the shell's).
 function plugin:CameraAddonPresent()
-    local character = UnitName("player")
-    for _, name in ipairs(CAMERA_ADDONS) do
-        if IsLoaded(name) then return true end
-        if IsInstalled(name) and C_AddOns.GetAddOnEnableState then
-            local ok, state = pcall(C_AddOns.GetAddOnEnableState, name, character)
-            if ok and (tonumber(state) or 0) > 0 then return true end
-        end
-    end
-    return false
+    return core:CameraAddonPresent()
 end
 
 function plugin:OtherAddonLoaded()

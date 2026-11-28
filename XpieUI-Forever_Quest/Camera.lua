@@ -16,22 +16,19 @@
 -- steps along the same curve rather than handed to the game in one jump.
 -- Closing the window eases everything back the same way (gossip -> quest
 -- counts as one conversation); combat and logout put it back at once. Stands
--- down while a camera addon is loaded (CAMERA_ADDONS in Quest.lua).
+-- down while a camera addon is loaded (CAMERA_ADDONS in the shell's
+-- Core/CameraRecovery.lua).
 --
--- Crash recovery: every clean logout saves the player's own values of the
--- settings the camera changes (the baseline). Saved variables only reach
--- disk at logout, so a crash mid-conversation leaves the baseline from the
--- last clean logout. At the next load, a setting that differs from it and
--- holds a value the camera sets is put back. This runs whether or not the
--- plugin is on.
+-- Crash recovery (the baseline saved at every clean logout, put back at the
+-- next load) is in the shell, Core/CameraRecovery.lua, so it runs even while
+-- this module is off. The shell's logout calls OnLogout below (the camera
+-- put back at once) before it saves the baseline.
 --
 -- Blizzard's experimental-camera warning (the test_camera* settings) is
--- switched off with GameEvent.UnregisterInternalEvent, which removes
--- Blizzard's own handler for it. That only happens when the camera is about
--- to be used, or a crash leftover is being put back; the camera never
+-- switched off by the shell (BlockCameraWarning), only when the camera is
+-- about to be used, or a crash leftover is being put back; the camera never
 -- touches a test_camera* setting unless it worked.
 
-local addonName = ...
 local core = XpieUI
 local plugin = core.questPlugin
 
@@ -41,11 +38,11 @@ local EASE_TIME = 1.0
 local MIN_ZOOM_TIME = 0.6        -- a zoom that starts late (model still loading) still eases
 local ZOOM_MULTIPLIER = 2.5      -- camera distance per step of the height table
 local FALLBACK_HEIGHT = 3        -- NPC couldn't be measured
-local FOV_ZOOMED = 75
+local FOV_ZOOMED = core.CAMERA_FOV_ZOOMED
 local SHOULDER_DEFAULT = 1.5
 local MOUNTED_MULTIPLIER = 4.8   -- mounts: keep the speaker clear of the window (window on the right)
-local STRENGTH = "test_cameraTargetFocusInteractStrengthPitch"
-local SHOULDER = "test_cameraOverShoulder"
+local STRENGTH = core.CAMERA_STRENGTH
+local SHOULDER = core.CAMERA_SHOULDER
 local FOCUS_CVARS = {
     test_cameraTargetFocusInteractEnable = 1,
     [STRENGTH] = 0,               -- eased to 1
@@ -58,10 +55,7 @@ local FOCUS_CVARS = {
 -- the camera follows and re-centres differently there. They're lifted for
 -- the conversation, so it moves the same way with either input, and laid
 -- back on afterwards.
-local CONTROLLER_CVARS = {
-    "CameraFollowYawSpeed", "CameraFollowPitchSpeed", "CameraFollowPitchStrength",
-    "CameraFollowPitchDeadZone", "CameraReduceUnexpectedMovement", "CameraKeepCharacterCentered",
-}
+local CONTROLLER_CVARS = core.CAMERA_CONTROLLER_CVARS
 -- Druid forms: shoulder offset per form.
 local FORM_OFFSET = { [1] = 1.0, [2] = 1.0, [3] = 1.1, [4] = 0.9, [5] = 0.9, [27] = 0.55, [29] = 0.55, [31] = 1.0 }
 
@@ -88,7 +82,6 @@ local driver = CreateFrame("Frame")
 local events = CreateFrame("Frame")
 local inCombat = false
 local restoreToken = 0
-local blocked = false
 local scene, actor
 
 -- Slow at both ends, so nothing starts or stops with a jolt.
@@ -105,23 +98,12 @@ local function Num(cvar, default)
 end
 
 local function ControllerUI()
-    if InputUtil and InputUtil.IsGamepadUIEnabled then
-        local ok, on = pcall(InputUtil.IsGamepadUIEnabled)
-        return ok and on
-    end
-    return false
+    return core:IsControllerUI()
 end
 
-
--- ---------------------------------------------------------------------------
--- Blizzard's experimental-camera warning
--- ---------------------------------------------------------------------------
+-- Blizzard's experimental-camera warning (the shell's, see the top of the file)
 local function BlockWarning()
-    if blocked then return end
-    if GameEvent and GameEvent.UnregisterInternalEvent then
-        blocked = true
-        GameEvent.UnregisterInternalEvent("EXPERIMENTAL_CVAR_CONFIRMATION_NEEDED")
-    end
+    core:BlockCameraWarning()
 end
 
 -- ---------------------------------------------------------------------------
@@ -155,73 +137,6 @@ local function RestoreCVars(backup)
         if cvar ~= PITCH then Set(cvar, value) end
     end
     SetPitchLimit(tonumber(backup[PITCH]) or PITCH_DEFAULT)
-end
-
--- ---------------------------------------------------------------------------
--- Crash recovery (see the top of the file)
--- ---------------------------------------------------------------------------
--- [cvar] = the value the camera sets, or true for one it eases (any value).
-local CAMERA_VALUES = {
-    test_cameraTargetFocusInteractEnable = "1",
-    [STRENGTH] = true,
-    test_cameraTargetFocusInteractStrengthYaw = "0",
-    test_cameraHeadMovementStrength = "0",
-    CameraKeepCharacterCentered = "0",
-    CameraReduceUnexpectedMovement = "0",
-    [SHOULDER] = true,
-    cameraFov = tostring(FOV_ZOOMED),
-}
--- The controller UI lays temporary values over these, so at logout under it
--- the value read isn't the player's saved one: left out of the baseline.
-local CONTROLLER_SET = {}
-for _, cvar in ipairs(CONTROLLER_CVARS) do CONTROLLER_SET[cvar] = true end
-
-local function SameValue(a, b)
-    local x, y = tonumber(a), tonumber(b)
-    if x and y then return math.abs(x - y) < 0.001 end
-    return a == b
-end
-
-local function QuestDB()
-    local all = XpieUIForeverDB and XpieUIForeverDB.plugins
-    local db = type(all) == "table" and all.quest
-    return type(db) == "table" and db or nil
-end
-
-local function RecoverFromCrash()
-    local db = QuestDB()
-    db = db and db.cameraBaseline
-    if type(db) ~= "table" or plugin:CameraAddonPresent() then return end
-    -- The eased settings (any value) are put back only when the camera may
-    -- have been running: a value the player changed themselves is kept when
-    -- both modes' fixed settings show it idle. Read before the loop resets them.
-    local function Idle(cvar, ours)
-        local saved = db[cvar]
-        return saved ~= nil and not SameValue(saved, ours) and SameValue(GetCVar(cvar), saved)
-    end
-    local idle = Idle("test_cameraTargetFocusInteractEnable", "1")
-        and (Idle("CameraKeepCharacterCentered", "0") or Idle("CameraReduceUnexpectedMovement", "0"))
-    for cvar, ours in pairs(CAMERA_VALUES) do
-        local saved, now = db[cvar], GetCVar(cvar)
-        if saved ~= nil and now ~= nil and not SameValue(now, saved)
-            and (ours == true and not idle or SameValue(now, ours)) then
-            if cvar:find("^test_camera") then BlockWarning() end
-            Set(cvar, saved)
-        end
-    end
-end
-
-local function SaveBaseline()
-    local db = QuestDB()
-    if not db then return end
-    db.cameraBackup = nil   -- older builds' key
-    if plugin:CameraAddonPresent() then db.cameraBaseline = nil; return end
-    local baseline = {}
-    local controller = ControllerUI()
-    for cvar in pairs(CAMERA_VALUES) do
-        if not (controller and CONTROLLER_SET[cvar]) then baseline[cvar] = GetCVar(cvar) end
-    end
-    db.cameraBaseline = baseline
 end
 
 -- Before any backup, so the backup holds the saved (keyboard) values and
@@ -541,7 +456,7 @@ local function Restore(instant)
 end
 
 local function CameraOn()
-    return plugin:IsLive() and plugin.db.camera and blocked and not plugin:CameraAddonPresent()
+    return plugin:IsLive() and plugin.db.camera and core.cameraWarningBlocked and not plugin:CameraAddonPresent()
 end
 
 local function Update()
@@ -599,20 +514,11 @@ events:SetScript("OnEvent", function(_, event)
     end
 end)
 
--- Load and logout run whether or not the plugin is on: crash recovery, and
--- the baseline saved at every clean logout (after putting the camera back).
-local loader = CreateFrame("Frame")
-loader:RegisterEvent("ADDON_LOADED")
-loader:RegisterEvent("PLAYER_LOGOUT")
-loader:SetScript("OnEvent", function(self, event, name)
-    if event == "PLAYER_LOGOUT" then
-        Restore(true)
-        SaveBaseline()
-    elseif name == addonName then
-        self:UnregisterEvent("ADDON_LOADED")
-        RecoverFromCrash()
-    end
-end)
+-- Logout: the camera put back at once, whether or not the plugin is on.
+-- The shell then saves the crash-recovery baseline (Core/CameraRecovery.lua).
+function plugin:OnLogout()
+    Restore(true)
+end
 
 local function CameraWanted()
     return plugin.db.camera and plugin:IsLive() and not plugin:CameraAddonPresent()
