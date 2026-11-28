@@ -1,4 +1,4 @@
--- Spoken.lua  (XpieUI-Forever, Quest module)
+-- Spoken.lua  (XpieUI-Forever_Quest module)
 -- Spoken Integration: Spoken's controls on Blizzard's quest, gossip and book
 -- windows, through Spoken's public API only (Spoken/API.lua, API_VERSION 1).
 -- Every optional call is checked for first, as Spoken's docs ask.

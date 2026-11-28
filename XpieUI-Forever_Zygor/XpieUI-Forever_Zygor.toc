@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: XpieUI Forever: Zygor Guides
+## Notes: Zygor Guides Viewer (Forever edition) in the native WoW Forever style. Needs ZygorGuidesViewerForever.
+## Author: Xpie
+## Version: 0.11.0
+## Dependencies: XpieUI-Forever
+# No OptionalDeps on ZygorGuidesViewerForever: this loads first (alphabetical),
+# so XpieUI's hooks are in place when Zygor's own ADDON_LOADED runs.
+## IconTexture: Interface\Icons\INV_Misc_Map_01
+## Category-enUS: User Interface
+## Group: XpieUI-Forever
+
+Zygor.lua

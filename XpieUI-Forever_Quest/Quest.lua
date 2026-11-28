@@ -1,4 +1,4 @@
--- Quest.lua  (XpieUI-Forever, Quest module)
+-- Quest.lua  (XpieUI-Forever_Quest module)
 -- Blizzard's own quest, gossip and book windows, kept native, with a few
 -- additions (plan: docs/quest-plan.md):
 --   * Choice.lua    this module or an incompatible quest-window addon
@@ -13,7 +13,9 @@
 --
 -- The module has no target addon: it works on Blizzard's frames. It stands
 -- down (no hooks act) while one of those is loaded, until the player picks.
+-- Picking the other addon turns this module off in the AddOns list.
 
+local addonName = ...
 local core = XpieUI
 
 -- Quest-window addons this module can't run beside. Folder names: used to
@@ -31,6 +33,7 @@ local CAMERA_ADDONS = {
 }
 
 local plugin = core:RegisterPlugin("quest", {
+    module      = addonName,
     title       = "Quest Windows",
     description = "Blizzard's quest, gossip and book windows with one shared position you can move.",
     defaults = {
@@ -108,16 +111,16 @@ end
 -- change them all).
 function plugin:UseXpieUI()
     for _, name in ipairs(self:InstalledOthers()) do C_AddOns.DisableAddOn(name) end
+    C_AddOns.EnableAddOn(addonName)
     C_AddOns.SaveAddOns()
-    self.db.enabled = true
     ReloadUI()
 end
 
--- Another addon's windows: that one on, the rest of the list off. When it's
--- the only one already running (the choice window), nothing of ours was
--- hooked, so no reload is needed.
+-- Another addon's windows: that one on, the rest of the list off, and this
+-- module off in the AddOns list. When it's the only one already running (the
+-- choice window), nothing of ours was hooked, so no reload is needed.
 function plugin:UseOtherAddon(chosen)
-    self.db.enabled = false
+    core:TurnOffModule(self)
     local reload = not IsLoaded(chosen)
     C_AddOns.EnableAddOn(chosen)
     for _, name in ipairs(self:InstalledOthers()) do
@@ -130,9 +133,8 @@ function plugin:UseOtherAddon(chosen)
     if reload then
         ReloadUI()
     else
-        self.active = false   -- nothing installed: no "reload needed" notice
-        core:RefreshSettings()
-        core:Print(("Quest windows: using %s. You can switch back on the Quest Windows page of /xui."):format(chosen))
+        core:RefreshSettings()   -- nothing hooked: no "reload needed" notice
+        core:Print(("Quest windows: using %s. To switch back, turn Quest Windows on in /xui or the AddOns list."):format(chosen))
     end
 end
 
@@ -140,7 +142,7 @@ function plugin:GetStatus()
     if self.active and self:OtherAddonLoaded() then
         return ("|cffffd200Waiting: choose XpieUI or %s|r"):format(self:JoinNames(self:LoadedOthers()))
     end
-    if not self.db.enabled and self:OtherAddonLoaded() then
+    if not self.active and self:OtherAddonLoaded() then
         return ("|cff808080Off: %s handles quests|r"):format(self:JoinNames(self:LoadedOthers()))
     end
 end
@@ -164,7 +166,7 @@ function plugin:BuildModuleSettings(page)
         end,
         get = function()
             if plugin.active and plugin:OtherAddonLoaded() then return nil end   -- not chosen yet
-            if plugin.db.enabled then return "xpieui" end
+            if plugin.active then return "xpieui" end
             return plugin:LoadedOthers()[1] or installed[1]
         end,
         set = function(value)

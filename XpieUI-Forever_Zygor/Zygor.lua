@@ -1,4 +1,4 @@
--- Zygor.lua  (XpieUI-Forever plugin)
+-- Zygor.lua  (XpieUI-Forever_Zygor module)
 -- Zygor Guides Viewer (Forever edition) in the native WoW Forever style.
 -- Ported from XpieHUD_Zygor. Style "xpieui" (default):
 --   * Zygor's window chrome (backdrops) transparent, its title-bar logo hidden
@@ -25,23 +25,26 @@
 --   ZGV.Sync:UpdateButtonColor
 -- Zygor isn't secure code, so hooking it can't taint Blizzard's UI.
 --
--- Load order: "XpieUI-Forever" sorts before "ZygorGuidesViewerForever", so the
--- shell sees Zygor's ADDON_LOADED and calls OnTargetLoaded once Zygor's files
--- have run, before Zygor builds its window (that happens after login, in
--- Zygor's own startup thread, so Apply also retries after login).
+-- Load order: this module, "XpieUI-Forever_Zygor", sorts before
+-- "ZygorGuidesViewerForever" (its .toc deliberately has no OptionalDeps on
+-- Zygor), so the shell sees Zygor's ADDON_LOADED and calls OnTargetLoaded once
+-- Zygor's files have run, before Zygor builds its window (that happens after
+-- login, in Zygor's own startup thread, so Apply also retries after login).
 
+local addonName = ...
 local core = XpieUI
 
 local TARGET = "ZygorGuidesViewerForever"
 local SKIN_ID    = "XpieUI"
 local SKIN_NAME  = "XpieUI Gold"
-local MEDIA_DIR  = "Interface\\AddOns\\XpieUI-Forever\\Plugins\\Zygor\\Media\\"
+local MEDIA_DIR  = "Interface\\AddOns\\" .. addonName .. "\\Media\\"
 
 -- Zygor's panel defaults: the core's, titled "Zygor".
 local PANEL_DEFAULTS = CopyTable(core.PANEL_DEFAULTS)
 PANEL_DEFAULTS.title = "Zygor"
 
 local plugin = core:RegisterPlugin("zygor", {
+    module      = addonName,
     title       = "Zygor Guides",
     description = "Zygor's guide window in Blizzard's native style: transparent window, native panel, buttons, tabs and a gold arrow.",
     addon       = TARGET,

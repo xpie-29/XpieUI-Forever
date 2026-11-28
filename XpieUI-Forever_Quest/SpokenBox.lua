@@ -1,4 +1,4 @@
--- SpokenBox.lua  (XpieUI-Forever, Quest module)
+-- SpokenBox.lua  (XpieUI-Forever_Quest module)
 -- Spoken Integration, part three: a small box in Blizzard's tooltip look, at
 -- the top centre of the screen, for the lines no quest window shows.
 --

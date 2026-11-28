@@ -1,4 +1,4 @@
--- HideUI.lua  (XpieUI-Forever, Quest module)
+-- HideUI.lua  (XpieUI-Forever_Quest module)
 -- Hide UI While Talking: while a quest, gossip or book window is open, the
 -- rest of the interface fades out, leaving the world, the speaker and the
 -- window.

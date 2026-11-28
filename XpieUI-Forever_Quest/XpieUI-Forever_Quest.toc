@@ -1,0 +1,23 @@
+## Interface: 16001
+## Title: XpieUI Forever: Quest Windows
+## Notes: Blizzard's quest, gossip and book windows with one shared position, font size, hide UI while talking, keyboard controls, speaker camera and Spoken integration.
+## Author: Xpie
+## Version: 0.11.0
+## Dependencies: XpieUI-Forever
+## OptionalDeps: Spoken
+# Spoken, when installed, loads first so the XpieUI narrator registers with it.
+## IconTexture: Interface\Icons\INV_Misc_Book_09
+## Category-enUS: User Interface
+## Group: XpieUI-Forever
+
+Quest.lua
+Choice.lua
+Position.lua
+Fonts.lua
+HideUI.lua
+Camera.lua
+Keys.lua
+Badges.lua
+Spoken.lua
+SpokenWords.lua
+SpokenBox.lua
