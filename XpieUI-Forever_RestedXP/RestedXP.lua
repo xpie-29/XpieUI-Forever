@@ -67,7 +67,7 @@ PANEL_DEFAULTS.title = "RestedXP"
 local plugin = core:RegisterPlugin("restedxp", {
     module      = addonName,
     title       = "RestedXP Guides",
-    description = "RestedXP's guide window in Blizzard's native style: native panel, tooltip-style step list, section headers and Zygor-style scrollbar.",
+    description = "RestedXP's guide window in Blizzard's native style: native panel, tooltip-style step list, section headers, Zygor-style scrollbar, gold arrow and native Active Targets and Active Items windows.",
     addon       = TARGET,
     defaults = {
         -- "xpieui": native style. "original": leave RestedXP's look alone.
@@ -75,6 +75,7 @@ local plugin = core:RegisterPlugin("restedxp", {
         stepAlpha   = 50,    -- step boxes and list rows, %
         listOpacity = 80,    -- step list box background, %
         listBorder  = 100,   -- step list box border, %
+        goldArrow   = true,  -- gold waypoint arrow (XpieUI style)
         panel       = PANEL_DEFAULTS,   -- deep-copied into the saved settings
     },
 })
@@ -905,6 +906,215 @@ local function ApplyGear(panel)
 end
 
 -- ---------------------------------------------------------------------------
+-- Waypoint arrow: the gold arrowhead the Zygor module uses (Media/arrow.tga,
+-- a copy, so this works without Zygor): 160 frames 2.25 deg apart
+-- counter-clockwise from pointing up, in 96x64 cells, 10 per row of a
+-- 1024x1024 sheet. RestedXP draws one image and turns it with SetRotation
+-- (map.lua, every frame); that call is post-hooked: the turn becomes the
+-- nearest frame of the sheet, drawn unrotated at the cell's 1.5 aspect
+-- (48x32, centred on RestedXP's 32x32 arrow). The distance text is in
+-- Blizzard's font, white with a shadow. RestedXP sets its image and font in
+-- the arrow's UpdateSubTheme, post-hooked too. Original (or the Gold Arrow
+-- setting off) puts back RestedXP's image, size and font.
+-- ---------------------------------------------------------------------------
+local ARROW_MEDIA = "Interface\\AddOns\\" .. addonName .. "\\Media\\arrow"
+local ARROW_FRAMES, ARROW_COLS = 160, 10
+local ARROW_CELL_W, ARROW_CELL_H, ARROW_SHEET = 96, 64, 1024
+local ARROW_W, ARROW_H = 48, 32
+local arrowOn = false
+local settingArrow = false
+local arrowHooked = false
+
+local function GoldArrow()
+    return XpieStyle() and plugin.db.goldArrow ~= false
+end
+
+local function ArrowFrameFor(angle)
+    local step = 2 * math.pi / ARROW_FRAMES
+    local index = math.floor((angle or 0) % (2 * math.pi) / step + 0.5) % ARROW_FRAMES
+    local col, row = index % ARROW_COLS, math.floor(index / ARROW_COLS)
+    return col * ARROW_CELL_W / ARROW_SHEET, (col + 1) * ARROW_CELL_W / ARROW_SHEET,
+           row * ARROW_CELL_H / ARROW_SHEET, (row + 1) * ARROW_CELL_H / ARROW_SHEET
+end
+
+local function StyleArrowImage(af)
+    local texture, text = af.texture, af.text
+    settingArrow = true
+    texture:SetTexture(ARROW_MEDIA)
+    texture:SetRotation(0)
+    texture:ClearAllPoints()
+    texture:SetPoint("CENTER", af, "CENTER")
+    texture:SetSize(ARROW_W, ARROW_H)
+    texture:SetTexCoord(ArrowFrameFor(af.xuiAngle))
+    settingArrow = false
+    if text then
+        local _, size = text:GetFont()
+        text:SetFont(STANDARD_TEXT_FONT, size or 12, "")
+        text:SetTextColor(HIGHLIGHT_FONT_COLOR:GetRGB())
+        text:SetShadowColor(0, 0, 0, 1)
+        text:SetShadowOffset(1, -1)
+    end
+end
+
+local function ApplyArrow()
+    local rxp = RXP()
+    local af = rxp and rxp.arrowFrame
+    if not (af and af.texture) then return end
+    if not arrowHooked then
+        arrowHooked = true
+        hooksecurefunc(af.texture, "SetRotation", function(self, angle)
+            if settingArrow or not arrowOn then return end
+            af.xuiAngle = angle
+            settingArrow = true
+            self:SetRotation(0)
+            self:SetTexCoord(ArrowFrameFor(angle))
+            settingArrow = false
+        end)
+        if af.UpdateSubTheme then
+            hooksecurefunc(af, "UpdateSubTheme", function(self)
+                if arrowOn then StyleArrowImage(self) end
+            end)
+        end
+    end
+    if GoldArrow() then
+        arrowOn = true
+        StyleArrowImage(af)
+    elseif arrowOn then
+        arrowOn = false
+        settingArrow = true
+        af.texture:SetTexCoord(0, 1, 0, 1)
+        af.texture:ClearAllPoints()
+        af.texture:SetAllPoints(af)
+        settingArrow = false
+        if af.UpdateSubTheme then af:UpdateSubTheme() end   -- RestedXP's image, font and colour
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- Active Targets / Active Items: RestedXP's small windows (its
+-- "RXPV2MiniFrame" widget, UI/V2/Core.lua): a backdrop box, shadow, and a
+-- title tab poking out above it. Ours: the title as a 14px label row on the
+-- section-header art (9pt gold, like the Step N rows), the box as a #202020
+-- tooltip box with the step list's Background / Border settings, no shadow.
+-- RestedXP's "hide background" setting for each window hides our box too.
+-- RestedXP redraws both in the widget's UpdateSubTheme, post-hooked.
+-- Its own title layout, put back for Original: TOPLEFT on the box (5, 8),
+-- 19 tall, text centred.
+-- ---------------------------------------------------------------------------
+local miniWindows = {}   -- [widget] = { box, art, styled }
+
+local function MiniWidgets()
+    local rxp = RXP()
+    local list = {}
+    if rxp and rxp.activeItemWindow then list[#list + 1] = rxp.activeItemWindow end
+    local targeting = rxp and rxp.targeting
+    if targeting and targeting.activeTargetWindow then list[#list + 1] = targeting.activeTargetWindow end
+    return list
+end
+
+local function StyleMini(widget)
+    local m = miniWindows[widget]
+    local frame, title = widget.frame, widget.title
+    if not (m and frame and title) then return end
+    local rxp = RXP()
+    local ui = rxp and rxp.ui and rxp.ui.v2
+    local xpie = XpieStyle()
+
+    if xpie then
+        m.styled = true
+        if ui and ui.SetFrameBackdropShown then
+            ui:SetFrameBackdropShown(frame, false)
+            ui:SetFrameBackdropShown(title, false)
+        end
+        title:ClearAllPoints()
+        title:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 0, 0)
+        title:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", 0, 0)
+        title:SetHeight(STEP_ROW_HEIGHT)
+        local text = title.text
+        if text then
+            text:ClearAllPoints()
+            text:SetPoint("LEFT", title, "LEFT", STEP_INSET, 0)
+            text:SetJustifyH("LEFT")
+            text:SetFont(STANDARD_TEXT_FONT, STEP_FONT_SIZE, "")
+            text:SetTextColor(NORMAL_FONT_COLOR:GetRGB())
+            text:SetShadowColor(0, 0, 0, 1)
+            text:SetShadowOffset(1, -1)
+        end
+        m.art = m.art or CreateSectionArt(title, title, 1, STEP_ART_HEIGHT)
+        if m.art then m.art:Show() end
+    elseif m.styled then
+        m.styled = false
+        if m.art then m.art:Hide() end
+        title:ClearAllPoints()
+        title:SetPoint("TOPLEFT", frame, 5, 8)
+        title:SetHeight(19)
+        if title.text then
+            title.text:ClearAllPoints()
+            title.text:SetPoint("CENTER", title)
+            title.text:SetJustifyH("CENTER")
+        end
+        -- RestedXP's backdrops, font and colour (re-entry is safe: not styled now).
+        if widget.UpdateSubTheme then widget:UpdateSubTheme() end
+    end
+
+    local hidden = rxp and rxp.settings and rxp.settings.profile and widget.hideBackgroundSetting
+        and rxp.settings.profile[widget.hideBackgroundSetting]
+    m.box:Attach(frame)
+    m.box:SetStyle(ListStyle())
+    m.box:SetActive(xpie and not hidden)
+end
+
+-- Shrink to fit: RestedXP sizes each window to max(title tab width + 10,
+-- its icon grid) (Targeting.lua ResizeTargetsFrame, ActiveItemFrame.lua
+-- UpdateItemFrame). Our title row spans the window, so that would only ever
+-- grow; after each of its SetWidth calls the width becomes the grid (same
+-- maths, from the icons shown) or the label, whichever is wider.
+local TARGETS_PER_ROW, ICON_STEP = 4, 27
+local settingMiniWidth = false
+
+local function CountShown(buttons)
+    local n = 0
+    for _, b in ipairs(buttons or {}) do if b:IsShown() then n = n + 1 end end
+    return n
+end
+
+local function FitMiniWidth(widget)
+    local frame, title = widget.frame, widget.title
+    if settingMiniWidth or not (frame and XpieStyle()) then return end
+    local grid
+    if widget.buttonList then   -- Active Items: one row
+        grid = CountShown(widget.buttonList) * ICON_STEP + 8
+    else                        -- Active Targets: rows of four, enemies and friends
+        local e = math.min(CountShown(widget.enemyTargetButtons), TARGETS_PER_ROW)
+        local f = math.min(CountShown(widget.friendlyTargetButtons), TARGETS_PER_ROW)
+        grid = math.max(e > 0 and e * ICON_STEP + 10 or 0, f > 0 and f * ICON_STEP + 10 or 0)
+    end
+    local label = title and title.text and (title.text:GetStringWidth() + 2 * STEP_INSET) or 0
+    local want = math.max(grid, label)
+    if want > 0 and math.abs(frame:GetWidth() - want) > 0.5 then
+        settingMiniWidth = true
+        widget:SetWidth(want)
+        settingMiniWidth = false
+    end
+end
+
+local function ApplyMiniWindows()
+    for _, widget in ipairs(MiniWidgets()) do
+        if not miniWindows[widget] then
+            miniWindows[widget] = { box = core:CreatePanel() }
+            if widget.UpdateSubTheme then
+                hooksecurefunc(widget, "UpdateSubTheme", function(self)
+                    if XpieStyle() then StyleMini(self) end
+                end)
+            end
+            if widget.SetWidth then hooksecurefunc(widget, "SetWidth", FitMiniWidth) end
+        end
+        StyleMini(widget)
+        FitMiniWidth(widget)
+    end
+end
+
+-- ---------------------------------------------------------------------------
 -- Hooks and Apply
 -- ---------------------------------------------------------------------------
 local hooked = false
@@ -928,6 +1138,11 @@ local function HookRestedXP()
     local function StepsChanged()
         ApplySteps()
         QueueAlign()
+    end
+    -- The small windows are built on demand; style each when it appears.
+    if rxp.CreateActiveItemFrame then hooksecurefunc(rxp, "CreateActiveItemFrame", ApplyMiniWindows) end
+    if rxp.targeting and rxp.targeting.CreateTargetFrame then
+        hooksecurefunc(rxp.targeting, "CreateTargetFrame", ApplyMiniWindows)
     end
     if rxp.SetStep then hooksecurefunc(rxp, "SetStep", StepsChanged) end
     if rxp.LoadGuide then hooksecurefunc(rxp, "LoadGuide", StepsChanged) end
@@ -972,6 +1187,9 @@ function plugin:Apply()
         self.listBox:SetStyle(ListStyle())
         self.listBox:SetActive(xpie)
     end
+
+    ApplyArrow()
+    ApplyMiniWindows()
 end
 
 -- RestedXP's files have run and its window is themed.
@@ -1008,9 +1226,11 @@ function plugin:BuildSettings(page)
     })
     page:Note("XpieUI: RestedXP's guide window in Blizzard's native style: native panel, section headers, a tooltip-style step list and a Zygor-style scrollbar. Original: RestedXP's own look. Only RestedXP's standard window is styled; its V2 (beta) window keeps its own look.")
 
+    page:Checkbox({ key = "goldArrow", label = "Gold Waypoint Arrow", description = "Draw RestedXP's waypoint arrow as the XpieUI gold arrowhead (the same one as the Zygor module), with its text in Blizzard's font. Off keeps RestedXP's arrow." })
+
     page:Header("Step List")
     page:Slider({ key = "listOpacity", label = "List Background", description = "How solid the step list's tooltip-style box is.", min = 0, max = 100, step = 5, format = "%d%%" })
-    page:Slider({ key = "listBorder", label = "List Border", description = "How visible the step list box's tooltip border is.", min = 0, max = 100, step = 5, format = "%d%%" })
+    page:Slider({ key = "listBorder", label = "List Border", description = "How visible the step list box's tooltip border is. Also used by the Active Targets and Active Items windows.", min = 0, max = 100, step = 5, format = "%d%%" })
     page:Slider({ key = "stepAlpha", label = "Step Box Opacity", description = "Tint behind the current step's text and each row of the step list, in Zygor's step colour.", min = 0, max = 100, step = 5, format = "%d%%" })
 
     page:PanelStyle(function() return plugin.db.panel end, PANEL_DEFAULTS)
