@@ -9,6 +9,7 @@ A WoW Forever addon family (Interface 16001): a settings shell plus modules that
 | Module (folder) | Styles | Status |
 |---|---|---|
 | Zygor Guides (`XpieUI-Forever_Zygor`) | ZygorGuidesViewerForever | Deliveries 1–3 done |
+| RestedXP Guides (`XpieUI-Forever_RestedXP`) | RXPGuides (its standard guide window; the V2 beta window keeps its own look) | Delivery 1: transparent window, native panel with the guide name in gold, step box opacity |
 | Quest Windows (`XpieUI-Forever_Quest`) | Blizzard's quest, gossip and book windows (not compatible with quest-window replacements such as DialogueUI or Immersion: you choose one at login, and picking the other addon turns this module off) | Deliveries 1–6 done: module choice, shared window position, font size, hide UI while talking, keyboard controls, speaker camera, Spoken integration (controls on the windows, highlighted words, a small box for a line that outlasts its window) ([plan](docs/quest-plan.md)) |
 
 A module only runs when the addon it styles is loaded. Settings live in the shell's `XpieUIForeverDB`, so a module keeps its settings while it's turned off.
@@ -28,6 +29,7 @@ Upgrading from 0.10 (one addon with built-in plugins): install all the folders a
 | `/xui`, `/xpieui` | Open or close the settings window (also reachable from Options > AddOns > XpieUI Forever) |
 | `/xui status` | Each module's state |
 | `/xui reset` | Reset all settings (type twice) |
+| `/xui rxp` | Check the RestedXP module can see RestedXP (testing) |
 | `/xui zygor` | Check the Zygor module can see Zygor (testing) |
 | `/xui zygorpos` | Report Zygor's window position and clamping (testing) |
 | `/xui arrowdebug` | Report Zygor arrow state changes in chat (troubleshooting) |
