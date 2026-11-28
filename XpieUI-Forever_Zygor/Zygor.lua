@@ -53,6 +53,8 @@ local plugin = core:RegisterPlugin("zygor", {
         style     = "xpieui",
         goldArrow = true,   -- "XpieUI Gold" arrow skin (XpieUI style)
         stepAlpha = 50,     -- step box tint, %
+        listOpacity = 80,   -- step list box background, %
+        listBorder  = 100,  -- step list box border, %
         tabGlow   = 25,     -- gold glow on the selected / hovered guide tab, %
         panel     = PANEL_DEFAULTS,   -- deep-copied into the saved settings
         -- prevArrowSkin: the Zygor arrow skin to restore when goldArrow is off
@@ -61,6 +63,21 @@ local plugin = core:RegisterPlugin("zygor", {
 
 local function XpieStyle()
     return plugin.db and plugin.db.style == "xpieui" and _G.ZGV ~= nil
+end
+
+-- Bottom row (step counter and icons), like the RestedXP module's label rows.
+local ROW_HEIGHT      = 14
+local ROW_ART_HEIGHT  = 18   -- section-header art squeezed to suit a 9pt line
+local ROW_FONT_SIZE   = 9
+local ROW_BUTTON      = 12   -- icon buttons: 12px box, 1px inset = 10px glyph
+local ROW_INSET       = 1
+local STEP_COLOR      = { 0x20 / 255, 0x20 / 255, 0x20 / 255 }   -- Zygor Starlight's step colour
+
+-- The row moves only in Zygor's normal (top-down) window; its "resize up"
+-- option flips the window, and that layout is left as Zygor draws it.
+local function RowActive()
+    local profile = _G.ZGV and _G.ZGV.db and _G.ZGV.db.profile
+    return XpieStyle() and not (profile and profile.resizeup)
 end
 
 -- ---------------------------------------------------------------------------
@@ -132,15 +149,15 @@ local function ApplyFont()
 end
 
 -- Step number styled like a tracker section header ("Campaign", "Quests"):
--- native font, Blizzard's gold, the header font's 1px drop shadow. (Zygor
--- caches its font at load, so it's set directly.)
+-- native font at ROW_FONT_SIZE, Blizzard's gold, the header font's 1px drop
+-- shadow. (Zygor caches its font at load, so it's set directly.)
 local function ApplyStepNumberFont(frame)
     local step = frame and frame.Controls and frame.Controls.StepNum and frame.Controls.StepNum.Step
     if not step then return end
     local _, size, flags = step:GetFont()
     if XpieStyle() then
         if not step.xuiFont then step.xuiFont = { step:GetFont() } end
-        step:SetFont(STANDARD_TEXT_FONT, size or 12, flags or "")
+        step:SetFont(STANDARD_TEXT_FONT, ROW_FONT_SIZE, flags or "")
         step:SetTextColor(NORMAL_FONT_COLOR:GetRGB())
         step:SetShadowColor(0, 0, 0, 1)
         step:SetShadowOffset(1, -1)
@@ -315,17 +332,18 @@ local BUTTON_STYLES = {
         -- looks the same size, and x mirrors the gear's visible edge gap.
         size = 20, point = "RIGHT", x = -7,
     },
-    -- Toolbar step arrows: Blizzard's flat arrow icons (drawn 8x13 as Blizzard
-    -- does), hover brightens the arrow. They keep Zygor's position and size.
+    -- Toolbar step arrows: Blizzard's flat arrow icons (8x13 as Blizzard draws
+    -- them, scaled to 6x10 to match the row's 9pt text), hover brightens the
+    -- arrow. They keep Zygor's position; the row sets their size.
     PrevButton = {
         normal = "common-icon-backarrow", pushed = "common-icon-backarrow",
         hover  = "common-icon-backarrow", hoverBlend = "ADD",
-        keepPosition = true, artW = 8, artH = 13,
+        keepPosition = true, artW = 6, artH = 10,
     },
     NextButton = {
         normal = "common-icon-forwardarrow", pushed = "common-icon-forwardarrow",
         hover  = "common-icon-forwardarrow", hoverBlend = "ADD",
-        keepPosition = true, artW = 8, artH = 13,
+        keepPosition = true, artW = 6, artH = 10,
     },
     -- Add-tab "+": the Objective Tracker's own + button at its native atlas
     -- size, tracker yellow hover.
@@ -654,36 +672,6 @@ local function HookTabs()
     end
 end
 
--- A gold line under the tab strip (the Objective Tracker's
--- "UI-World-Quest-golden-line"), on its own layer of our panel: above the
--- panel body, below Zygor's content.
-local TAB_LINE_ATLAS = "UI-World-Quest-golden-line"
-local tabLine
-
-local function ApplyTabLine(frame, panel)
-    local strip = frame.Controls and frame.Controls.TabContainer or (frame.Border and frame.Border.TabContainer)
-    if not (strip and panel) then return end
-    if not tabLine then
-        local holder = CreateFrame("Frame", nil, panel.frame)
-        holder:SetAllPoints(panel.frame)
-        holder:EnableMouse(false)
-        tabLine = holder:CreateTexture(nil, "ARTWORK")
-        local info = C_Texture.GetAtlasInfo(TAB_LINE_ATLAS)
-        if info then
-            tabLine:SetAtlas(TAB_LINE_ATLAS, false)
-            tabLine:SetHeight(math.max(1, math.min(info.height or 2, 6)))
-        else
-            tabLine:SetColorTexture(0, 0, 0, 0.6)
-            tabLine:SetHeight(1)
-        end
-        tabLine.holder = holder
-    end
-    tabLine.holder:SetFrameLevel(panel.headerFrame:GetFrameLevel())
-    tabLine:ClearAllPoints()
-    tabLine:SetPoint("LEFT", strip, "BOTTOMLEFT", 0, 0)
-    tabLine:SetPoint("RIGHT", strip, "BOTTOMRIGHT", 0, 0)
-    tabLine.holder:SetShown(XpieStyle())
-end
 
 -- ---------------------------------------------------------------------------
 -- Toolbar row (2e): prev / step number / next / icons as a tracker section
@@ -712,8 +700,261 @@ local function ApplyToolbarHeader(frame, panel)
     sectionHeader:ClearAllPoints()
     sectionHeader:SetPoint("LEFT", toolbar, "LEFT", -overhang, 0)
     sectionHeader:SetPoint("RIGHT", toolbar, "RIGHT", overhang, 0)
-    sectionHeader:SetHeight(info and info.height or 26)
-    sectionHeader.holder:SetShown(XpieStyle())
+    -- On the 14px bottom row the art is squeezed like RestedXP's label rows.
+    sectionHeader:SetHeight(RowActive() and ROW_ART_HEIGHT or (info and info.height or 26))
+    -- Zygor hides the toolbar when no guide is loaded; the art goes with it.
+    if not sectionHeader.toolbarHooked then
+        sectionHeader.toolbarHooked = true
+        local function Sync() sectionHeader.holder:SetShown(XpieStyle() and toolbar:IsShown()) end
+        toolbar:HookScript("OnShow", Sync)
+        toolbar:HookScript("OnHide", Sync)
+    end
+    sectionHeader.holder:SetShown(XpieStyle() and toolbar:IsShown())
+end
+
+-- ---------------------------------------------------------------------------
+-- Narrower window: Zygor hard-codes a 260px minimum width (MIN_WIDTH in
+-- ZygorGuidesViewer.lua) and sets it with SetResizeBounds every time it
+-- resizes the window (ZGV:ResizeFrame). That call is post-hooked, so the
+-- minimum is ours whatever sets it. Original puts back Zygor's 260 and
+-- widens the window if it's narrower.
+-- ---------------------------------------------------------------------------
+local MIN_WIDTH, ZYGOR_MIN_WIDTH = 200, 260
+local settingBounds, boundsHooked = false, false
+
+local function ApplyMinWidth(frame)
+    if not (frame.SetResizeBounds and frame.GetResizeBounds) then return end
+    if not boundsHooked then
+        boundsHooked = true
+        hooksecurefunc(frame, "SetResizeBounds", function(self, _, minH, maxW, maxH)
+            if settingBounds or not XpieStyle() then return end
+            settingBounds = true
+            self:SetResizeBounds(MIN_WIDTH, minH, maxW, maxH)
+            settingBounds = false
+        end)
+    end
+    local minW, minH, maxW, maxH = frame:GetResizeBounds()
+    local want = XpieStyle() and MIN_WIDTH or ZYGOR_MIN_WIDTH
+    if minW ~= want then
+        settingBounds = true
+        frame:SetResizeBounds(want, minH, maxW, maxH)
+        settingBounds = false
+    end
+    if not XpieStyle() and frame:GetWidth() < ZYGOR_MIN_WIDTH then frame:SetWidth(ZYGOR_MIN_WIDTH) end
+end
+
+-- ---------------------------------------------------------------------------
+-- Step list box: a second core panel in the tooltip look around Zygor's step
+-- list (Controls.Scroll, its scrollbar inside), filled #202020 like the
+-- RestedXP module, LIST_PAD px larger than the list on every side so the
+-- steps and their highlights stay clear of its border. It hides with the
+-- list and sits one level above the main panel, under the steps.
+-- ---------------------------------------------------------------------------
+local LIST_PAD   = 6
+local TAB_DROP   = 2   -- tab strip this far under the header bar
+local LIST_RAISE = 7   -- list box this far up into the tab strip's bottom
+
+local function ListStyle()
+    return {
+        look = "tooltip", header = false, title = "", padding = LIST_PAD, border = true,
+        opacity = plugin.db.listOpacity or 80,
+        borderOpacity = plugin.db.listBorder or 100,
+        fill = STEP_COLOR,
+    }
+end
+
+-- ---------------------------------------------------------------------------
+-- Bottom row: Zygor's toolbar (prev / step number / next / share / report /
+-- more) moves from under the tabs to under the step list, 14px tall, with the
+-- step number at 9pt and every icon sized to match, all centred on the row.
+-- Then the progress bar.
+--
+-- Zygor lays the window out in Frame:AlignFrame (Skins/Default/Skin.lua; run
+-- by its ApplySkin, option changes, drags and resizes), post-hooked here.
+-- Zygor sizes the window to its content plus fixed space for its controls,
+-- so the list keeps Zygor's exact size and only moves: up into the old
+-- toolbar space, its box resting on the tabs, and the row under the box.
+-- The progress bar stays where Zygor put it unless the row needs the room.
+-- Each uses the offsets Zygor just wrote (read back after each layout).
+-- Buttons are sized through Zygor's own force* fields, which its ApplySkin
+-- honours; their hover glow (Zygor insets it -3, outside the button) is put
+-- inside the button.
+-- Original (or Zygor's flipped "resize up" window) puts everything back and
+-- re-runs Zygor's layout.
+-- ---------------------------------------------------------------------------
+local ROW_BUTTONS = { "PrevButton", "NextButton", "NextButtonSpecial",
+                      "GuideShareButton", "ReportStep", "MenuAdditionalButton" }
+local rowOn = false        -- our row layout is applied
+local rowSaved = {}        -- Zygor's values we change: [key] = value
+local zygorLayout          -- offsets Zygor last wrote: scroll, progress bar
+local laying = false       -- re-entrancy guard: we re-run Zygor's layout
+
+-- The two points of `region` Zygor set with these names, as { rel, relPoint, x, y }.
+local function ReadPoints(region, names)
+    local out = {}
+    for i = 1, region:GetNumPoints() do
+        local point, rel, relPoint, x, y = region:GetPoint(i)
+        if names[point] then out[point] = { rel, relPoint, x or 0, y or 0 } end
+    end
+    return out
+end
+
+-- Right after Zygor's layout: note where it put the list and progress bar.
+local function ReadZygorLayout(frame)
+    local c = frame.Controls
+    local scroll, bar = c and c.Scroll, (c and c.ProgressBar) or _G.ZGV.ProgressBar
+    if not scroll then return end
+    local s = ReadPoints(scroll, { TOPLEFT = true, BOTTOMRIGHT = true })
+    if not (s.TOPLEFT and s.BOTTOMRIGHT and s.TOPLEFT[1] == frame.Border and s.BOTTOMRIGHT[1] == frame.Border) then
+        return   -- not the normal layout (flipped window): leave it
+    end
+    zygorLayout = { scroll = s }
+    if bar then
+        local p = ReadPoints(bar, { TOPLEFT = true, TOPRIGHT = true })
+        if p.TOPLEFT and p.TOPRIGHT and p.TOPLEFT[1] == scroll then zygorLayout.bar = p end
+    end
+end
+
+local function SizeRowButton(button)
+    if not button then return end
+    if rowSaved[button] == nil then
+        rowSaved[button] = { button.forcewidth, button.forceheight, button.forceinsetx, button.forceinsety }
+    end
+    button.forcewidth, button.forceheight = ROW_BUTTON, ROW_BUTTON
+    button.forceinsetx, button.forceinsety = ROW_INSET, ROW_INSET
+    if button.SetSizeFromSkin then button:SetSizeFromSkin() else button:SetSize(ROW_BUTTON, ROW_BUTTON) end
+    if button.SetTextureInsetsFromSkin then button:SetTextureInsetsFromSkin() end
+    local hl = button:GetHighlightTexture()
+    if hl then
+        hl:ClearAllPoints()
+        hl:SetPoint("TOPLEFT", button, "TOPLEFT", ROW_INSET, -ROW_INSET)
+        hl:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -ROW_INSET, ROW_INSET)
+    end
+end
+
+local function RestoreRowButton(button)
+    local saved = button and rowSaved[button]
+    if not saved then return end
+    button.forcewidth, button.forceheight, button.forceinsetx, button.forceinsety = saved[1], saved[2], saved[3], saved[4]
+    rowSaved[button] = nil
+    if button.ApplySkin then button:ApplySkin() end
+end
+
+local rowButtonHooked = {}
+local function LayOutRow(frame)
+    local c, border = frame.Controls, frame.Border
+    local toolbar, scroll = c and c.Toolbar, c and c.Scroll
+    local bar = (c and c.ProgressBar) or _G.ZGV.ProgressBar
+    if not (toolbar and scroll and border and zygorLayout) then return end
+    local s = zygorLayout.scroll
+    local tl, br = s.TOPLEFT, s.BOTTOMRIGHT
+    local tabs, titleBar = border.TabContainer, border.TitleBar
+    if not (tabs and titleBar) then return end
+
+    -- The list box sits on the tabs' bottom edge and the steps sit LIST_PAD px
+    -- inside it. Zygor's list height is kept: its top is now D + LIST_PAD px
+    -- under the window's top (D: title bar + tabs), so its bottom, measured
+    -- from the window's bottom, is Zygor's plus the difference.
+    -- The tab strip drops TAB_DROP px off the header bar, and the box rises
+    -- LIST_RAISE px into the strip's bottom (Zygor's strip is taller than the
+    -- tabs drawn in it), so the tabs sit right on the box.
+    tabs:ClearAllPoints()
+    tabs:SetPoint("TOPLEFT", titleBar, "BOTTOMLEFT", tl[3], -TAB_DROP)
+    tabs:SetPoint("TOPRIGHT", titleBar, "BOTTOMRIGHT", br[3], -TAB_DROP)
+    local D = titleBar:GetHeight() + TAB_DROP + tabs:GetHeight() - LIST_RAISE
+    local bottom = br[4] + (-tl[4]) - D - LIST_PAD
+    scroll:ClearAllPoints()
+    scroll:SetPoint("TOPLEFT", tabs, "BOTTOMLEFT", LIST_PAD, LIST_RAISE - LIST_PAD)
+    scroll:SetPoint("BOTTOMRIGHT", border, "BOTTOMRIGHT", br[3] - LIST_PAD, bottom)
+
+    -- The row: right under the list box.
+    local rowTop = bottom - LIST_PAD
+    if rowSaved.toolbarHeight == nil then rowSaved.toolbarHeight = toolbar:GetHeight() end
+    toolbar:ClearAllPoints()
+    toolbar:SetPoint("TOPLEFT", border, "BOTTOMLEFT", tl[3], rowTop)
+    toolbar:SetPoint("TOPRIGHT", border, "BOTTOMRIGHT", br[3], rowTop)
+    toolbar:SetHeight(ROW_HEIGHT)
+
+    -- The progress bar: where Zygor had it, or right under the row if the row
+    -- now reaches lower than that.
+    local p = zygorLayout.bar
+    if bar and p then
+        local y = math.min(rowTop - ROW_HEIGHT, br[4] + p.TOPLEFT[4])
+        bar:ClearAllPoints()
+        bar:SetPoint("TOPLEFT", border, "BOTTOMLEFT", tl[3] + p.TOPLEFT[3], y)
+        bar:SetPoint("TOPRIGHT", border, "BOTTOMRIGHT", br[3] + p.TOPRIGHT[3], y)
+    end
+
+    -- Step number and icons, all centred on the row.
+    local stepNum = toolbar.StepNum
+    if stepNum then
+        if rowSaved.stepNumHeight == nil then rowSaved.stepNumHeight = stepNum:GetHeight() end
+        stepNum:SetHeight(ROW_HEIGHT)
+    end
+    for _, key in ipairs(ROW_BUTTONS) do
+        local button = toolbar[key]
+        if button then
+            SizeRowButton(button)
+            if not rowButtonHooked[button] and button.ApplySkin then
+                rowButtonHooked[button] = true
+                hooksecurefunc(button, "ApplySkin", function(self)
+                    if rowOn then SizeRowButton(self) end
+                end)
+            end
+        end
+    end
+    -- Zygor puts the special "next" 21px after the step number, past a 20px
+    -- Next button; ours is ROW_BUTTON wide, so it follows Next directly.
+    local special, nextButton = toolbar.NextButtonSpecial, toolbar.NextButton
+    if special and nextButton then
+        if rowSaved.specialPoints == nil then
+            local points = {}
+            for i = 1, special:GetNumPoints() do points[i] = { special:GetPoint(i) } end
+            rowSaved.specialPoints = points
+        end
+        special:ClearAllPoints()
+        special:SetPoint("LEFT", nextButton, "RIGHT", 1, 0)
+    end
+    rowOn = true
+end
+
+local function RestoreRow(frame)
+    if not rowOn then return end
+    rowOn = false
+    local toolbar = frame.Controls and frame.Controls.Toolbar
+    if toolbar then
+        if rowSaved.toolbarHeight then toolbar:SetHeight(rowSaved.toolbarHeight) end
+        if toolbar.StepNum and rowSaved.stepNumHeight then toolbar.StepNum:SetHeight(rowSaved.stepNumHeight) end
+        local special = toolbar.NextButtonSpecial
+        if special and rowSaved.specialPoints then
+            special:ClearAllPoints()
+            for _, p in ipairs(rowSaved.specialPoints) do special:SetPoint(unpack(p)) end
+        end
+        for _, key in ipairs(ROW_BUTTONS) do RestoreRowButton(toolbar[key]) end
+    end
+    rowSaved = {}
+    -- Zygor's own layout for the list, toolbar and progress bar.
+    laying = true
+    frame:AlignFrame()
+    laying = false
+end
+
+-- After every Zygor layout (post-hook), and from Apply.
+local function ApplyRow(frame, fromZygor)
+    if laying then return end
+    if fromZygor then ReadZygorLayout(frame) end
+    if RowActive() then
+        if not zygorLayout then
+            -- No layout read yet: have Zygor lay the window out (the hook reads it).
+            laying = true
+            frame:AlignFrame()
+            laying = false
+            ReadZygorLayout(frame)
+        end
+        LayOutRow(frame)
+    else
+        RestoreRow(frame)
+    end
 end
 
 -- ---------------------------------------------------------------------------
@@ -746,6 +987,10 @@ function plugin:Apply()
             ForEachStep(StyleStep)
             ApplyStepNumberFont(frame)
         end)
+    end
+    if frame.AlignFrame and not self.alignHooked then
+        self.alignHooked = true
+        hooksecurefunc(frame, "AlignFrame", function(f) ApplyRow(f, true) end)
     end
     for _, f in ipairs(ChromeFrames()) do HookChrome(f) end
     ForEachStep(HookStepInstance)
@@ -781,9 +1026,20 @@ function plugin:Apply()
     ApplyGoldGlyphs(frame.Controls)
     HookTabs()
     StyleAllTabs()
-    ApplyTabLine(frame, self.panel)
+    ApplyMinWidth(frame)
+    ApplyRow(frame, false)
     ApplyToolbarHeader(frame, self.panel)
     ApplyArrow()
+
+    -- Step list box (tooltip look), over the main panel and under the steps.
+    local scroll = frame.Controls and frame.Controls.Scroll
+    if scroll then
+        self.listBox = self.listBox or core:CreatePanel()
+        self.listBox:Attach(scroll)
+        self.listBox:SetLevelOffset(1)
+        self.listBox:SetStyle(ListStyle())
+        self.listBox:SetActive(XpieStyle())
+    end
 end
 
 -- Zygor's files have run (ZGV exists), its window isn't built yet: switch the
@@ -911,6 +1167,10 @@ function plugin:BuildSettings(page)
     page:Slider({ key = "tabGlow", label = "Tab Glow", description = "Strength of the gold glow on the selected guide tab and on a tab under the mouse.", min = 0, max = 100, step = 5, format = "%d%%" })
     page:Slider({ key = "stepAlpha", label = "Step Box Opacity", description = "Tint behind each guide step. Zygor's colours are kept (dark normal, green complete, red unavailable).", min = 0, max = 100, step = 5, format = "%d%%" })
 
+    page:Header("Step List")
+    page:Slider({ key = "listOpacity", label = "List Background", description = "How solid the step list's tooltip-style box is.", min = 0, max = 100, step = 5, format = "%d%%" })
+    page:Slider({ key = "listBorder", label = "List Border", description = "How visible the step list box's tooltip border is.", min = 0, max = 100, step = 5, format = "%d%%" })
+
     page:PanelStyle(function() return plugin.db.panel end, PANEL_DEFAULTS)
 end
 
@@ -958,7 +1218,44 @@ core:RegisterCommand("zygor", function()
         _G.ZGV and "found" or "not found",
         frame and "built" or "not built",
         (plugin.panel and plugin.panel.frame:IsShown()) and "shown" or "hidden"))
-end, "Check the Zygor plugin can see Zygor (testing)")
+    if not frame then return end
+    -- Layout: width and limits, then each part's edges (from the window's top).
+    local profile = _G.ZGV.db and _G.ZGV.db.profile or {}
+    local minW, minH, maxW, maxH = -1, -1, -1, -1
+    if frame.GetResizeBounds then minW, minH, maxW, maxH = frame:GetResizeBounds() end
+    core:Print(("  width %.1f, bounds %.0f-%.0f x %.0f-%.0f, resizeup %s, row %s, Zygor layout read %s"):format(
+        frame:GetWidth(), minW, maxW, minH, maxH, tostring(profile.resizeup), tostring(rowOn), tostring(zygorLayout ~= nil)))
+    local top = frame:GetTop() or 0
+    local c = frame.Controls or {}
+    local function Edges(label, f)
+        if not f then return end
+        core:Print(("  %s: top %.1f bottom %.1f height %.1f level %d shown %s"):format(label,
+            top - (f:GetTop() or top), top - (f:GetBottom() or top), f:GetHeight(), f:GetFrameLevel(), tostring(f:IsShown())))
+    end
+    Edges("window", frame)
+    Edges("title bar", c.TitleBar)
+    Edges("tabs", frame.Border and frame.Border.TabContainer)
+    Edges("step list", c.Scroll)
+    Edges("row", c.Toolbar)
+    Edges("progress", c.ProgressBar or _G.ZGV.ProgressBar)
+    if plugin.listBox then Edges("list box", plugin.listBox.frame) end
+    if plugin.panel then Edges("panel", plugin.panel.frame) end
+    -- Row contents: size and vertical centre offset from the row's centre.
+    local toolbar = c.Toolbar
+    if toolbar then
+        local _, rowY = toolbar:GetCenter()
+        for _, key in ipairs({ "PrevButton", "StepNum", "NextButton", "NextButtonSpecial", "GuideShareButton", "ReportStep", "MenuAdditionalButton" }) do
+            local f = toolbar[key]
+            if f then
+                local _, y = f:GetCenter()
+                core:Print(("    %s: %.0fx%.0f, centre %+.1f, shown %s"):format(key, f:GetWidth(), f:GetHeight(),
+                    (y or 0) - (rowY or 0), tostring(f:IsShown())))
+            end
+        end
+        local step = toolbar.StepNum and toolbar.StepNum.Step
+        if step then core:Print(("    step number font %.1f"):format(select(2, step:GetFont()) or -1)) end
+    end
+end, "Check the Zygor plugin can see Zygor, and its layout (testing)")
 
 -- ---------------------------------------------------------------------------
 -- /xui arrowdebug: report in chat whenever Zygor's arrow stops drawing our
