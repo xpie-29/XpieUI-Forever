@@ -217,6 +217,17 @@ local function ApplyStep(stepframe)
     if not x then return end
     local number = stepframe.number
     local xpie = XpieStyle()
+    -- RestedXP decides the label's alpha only when it builds the steps
+    -- (SetStep); its text-only relayout (UpdateText) reuses pooled frames for
+    -- other steps without resetting it, so a label can be left at 0. Ours
+    -- applies RestedXP's own rule every time: no label for a sticky step
+    -- without a title, or for a step it has hidden (frame alpha 0).
+    if xpie then
+        local step = stepframe.step
+        local title = step and (step.sticky and (step.title or "") or (step.title or "x")) or ""
+        local want = (title ~= "" and stepframe:GetAlpha() > 0) and 1 or 0
+        if number:GetAlpha() ~= want then number:SetAlpha(want) end
+    end
     local labelShown = number:GetAlpha() > 0
     x.row:SetHeight(number:GetHeight() or 17)
     x.row:SetShown(xpie and labelShown)
@@ -436,10 +447,7 @@ local function ApplyNameBar()
         name:SetPoint("BOTTOMRIGHT", list, "TOPRIGHT", 0, 0)
         name:SetHeight(NAME_HEIGHT)
         if text then
-            text:ClearAllPoints()
-            text:SetPoint("LEFT", name, NAME_INSET, 0)
-            text:SetPoint("RIGHT", name, -NAME_INSET, 0)
-            text:SetJustifyH("CENTER")
+            text:SetJustifyH("LEFT")
             text:SetWordWrap(false)
         end
     elseif not xpie and nameLayout then
@@ -455,6 +463,17 @@ local function ApplyNameBar()
             text:SetJustifyH("CENTER")
             text:SetWordWrap(true)
         end
+    end
+
+    -- The row you see runs from the panel's header bar down to the list: the
+    -- bar plus the panel's padding (the header sits `padding` above the bar,
+    -- see Panels.lua ApplyAnchors). The name is centred in that, so it moves
+    -- up half the padding; re-done every time, as padding is a setting.
+    if xpie and text then
+        local pad = plugin.db.panel and plugin.db.panel.padding or 0
+        text:ClearAllPoints()
+        text:SetPoint("LEFT", name, NAME_INSET, pad / 2)
+        text:SetPoint("RIGHT", name, -NAME_INSET, pad / 2)
     end
 
     nameArt = nameArt or CreateSectionArt(name, name, 1, NAME_ART_HEIGHT)
@@ -682,15 +701,22 @@ end
 -- its label 5px above the step (RXP_LABEL_RISE); our art is centred on the
 -- label row. Worked out from sizes rather than read from the screen, so it
 -- doesn't depend on when layout settles. 0 when the step has no label.
+-- RestedXP keeps steps it hides (done sticky steps) in the layout at alpha 0
+-- and 1px tall, so the first step on screen can sit below the frame's top:
+-- that drop is read back as a difference of two edges, which doesn't depend
+-- on where the frame is on screen.
 local RXP_LABEL_RISE = 5
 local function FirstStepRise(current)
     for _, stepframe in ipairs(current.framePool or {}) do
-        if stepframe:IsShown() and not (stepframe.step and stepframe.step.tip) then
+        if stepframe:IsShown() and stepframe:GetAlpha() > 0 and not (stepframe.step and stepframe.step.tip) then
+            local drop = 0
+            local top, frameTop = current:GetTop(), stepframe:GetTop()
+            if top and frameTop then drop = top - frameTop end
             local x = stepframe.xui
-            if not (x and x.row:IsShown()) then return 0 end
+            if not (x and x.row:IsShown()) then return -drop end
             local rowHeight = x.row:GetHeight() or 17
             local artHeight = x.art and x.art:GetHeight() or rowHeight
-            return RXP_LABEL_RISE + math.max(0, (artHeight - rowHeight) / 2)
+            return RXP_LABEL_RISE + math.max(0, (artHeight - rowHeight) / 2) - drop
         end
     end
     return 0
@@ -978,8 +1004,8 @@ core:RegisterCommand("rxp", function()
     for i, stepframe in ipairs(pool or {}) do
         if stepframe:IsShown() then
             local number, x = stepframe.number, stepframe.xui
-            core:Print(("  step %d: label %q alpha %.2f, bar %s, art %s, tip %s, offset %.1f"):format(
-                i, number and number.text and number.text:GetText() or "", number and number:GetAlpha() or -1,
+            core:Print(("  step %d (frame alpha %.2f): label %q alpha %.2f, bar %s, art %s, tip %s, offset %.1f"):format(
+                i, stepframe:GetAlpha(), number and number.text and number.text:GetText() or "", number and number:GetAlpha() or -1,
                 tostring(x ~= nil and x.row:IsShown()), tostring(x ~= nil and x.art ~= nil and x.art:GetHeight()),
                 tostring(stepframe.step and stepframe.step.tip or false), placeY))
         end
