@@ -752,7 +752,7 @@ end
 -- ---------------------------------------------------------------------------
 local LIST_PAD   = 6
 local TAB_DROP   = 2   -- tab strip this far under the header bar
-local LIST_RAISE = 3   -- list box this far up into the tab strip's bottom
+local LIST_RAISE = 7   -- list box this far up into the tab strip's bottom
 
 local function ListStyle()
     return {
@@ -856,8 +856,8 @@ local function LayOutRow(frame)
     -- under the window's top (D: title bar + tabs), so its bottom, measured
     -- from the window's bottom, is Zygor's plus the difference.
     -- The tab strip drops TAB_DROP px off the header bar, and the box rises
-    -- LIST_RAISE px into the strip's bottom (Zygor's strip is 3px taller than
-    -- its tabs), so the tabs sit right on the box.
+    -- LIST_RAISE px into the strip's bottom (Zygor's strip is taller than the
+    -- tabs drawn in it), so the tabs sit right on the box.
     tabs:ClearAllPoints()
     tabs:SetPoint("TOPLEFT", titleBar, "BOTTOMLEFT", tl[3], -TAB_DROP)
     tabs:SetPoint("TOPRIGHT", titleBar, "BOTTOMRIGHT", br[3], -TAB_DROP)
