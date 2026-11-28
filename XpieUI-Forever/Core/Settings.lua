@@ -30,19 +30,19 @@ local SIDEBAR_PADDING = 12
 -- ---------------------------------------------------------------------------
 -- Pages
 -- ---------------------------------------------------------------------------
--- Main page row: check box with the plugin's title and description, and its
--- live status to the right of the title.
-local function PluginRow(page, plugin)
+-- Main page row: check box with the module's title and description (on/off
+-- in the AddOns list), and its live status to the right of the title.
+local function ModuleRow(page, module)
     local check = page:Checkbox({
-        label = plugin.title,
-        description = plugin.description or "",
-        get = function() return plugin.db.enabled end,
-        set = function(value) addon:SetPluginEnabled(plugin, value) end,
+        label = module.title,
+        description = module.notes or "",
+        get = function() return addon:IsModuleEnabled(module.name) end,
+        set = function(value) addon:SetModuleEnabled(module.name, value) end,
     })
     local status = page.content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     status:SetPoint("LEFT", check, "LEFT", 300, 0)
     page.refreshers[#page.refreshers + 1] = function()
-        status:SetText(addon:GetPluginStatus(plugin))
+        status:SetText(addon:GetModuleStatus(module))
     end
 end
 
@@ -52,27 +52,31 @@ local function BuildMainPage()
         set = function(key, value) XpieUIForeverDB[key] = value; addon:SettingsChanged() end,
     })
     page:Title("General  |cff808080" .. addon.version .. "|r",
-        "Plugins that make popular addons look like part of Blizzard's own interface. Each plugin has its own page in the list on the left.")
+        "Modules that make popular addons look like part of Blizzard's own interface. Each module that's on has its own page in the list on the left.")
 
-    page:Header("Plugins")
-    page:Note("A plugin only runs when the addon it styles is loaded. Turning a plugin on or off takes a reload.")
-    for _, plugin in ipairs(addon.plugins) do
-        PluginRow(page, plugin)
+    page:Header("Modules")
+    page:Note("Each module is its own addon, listed under XpieUI-Forever in the AddOns list. These switches turn them on or off there, for every character. A module only runs when the addon it styles is loaded. Turning one on or off takes a reload.")
+    local modules = addon:GetModules()
+    if #modules == 0 then
+        page:Note("|cff808080No modules installed.|r")
+    end
+    for _, module in ipairs(modules) do
+        ModuleRow(page, module)
     end
 
-    -- Shown once a plugin was switched on or off; ReloadUI from a click is allowed.
+    -- Shown once a module was switched on or off; ReloadUI from a click is allowed.
     local reload = page:Button("Reload UI", function() ReloadUI() end)
     local reloadNote = page.content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     reloadNote:SetPoint("LEFT", reload, "RIGHT", 12, 0)
     page.refreshers[#page.refreshers + 1] = function()
         local needed = addon:NeedsReload()
         reload:SetEnabled(needed)
-        reloadNote:SetText(needed and "|cffffd200Reload to apply your plugin changes.|r"
+        reloadNote:SetText(needed and "|cffffd200Reload to apply your module changes.|r"
             or "|cff808080No changes waiting for a reload.|r")
     end
 
     page:Header("Commands")
-    page:Note("/xui opens this window. /xui status lists each plugin's state. /xui reset resets every setting (type it twice).")
+    page:Note("/xui opens this window. /xui status lists each module's state. /xui reset resets every setting (type it twice).")
     page:Header("Gamepad")
     page:Note("Page list: D-pad up/down pick a page, A or D-pad right open it, B closes the window. On a page: D-pad up/down move, A changes the setting (on a dropdown it opens the list: up/down, A picks, B cancels), D-pad left/right change sliders and dropdowns, B (or D-pad left) goes back to the page list.")
     page:Finish()
@@ -106,7 +110,7 @@ local function BuildPluginPage(plugin)
         end
     elseif not plugin.active then
         if not drewModule then
-            page:Note("This plugin is turned off on the General page. Its settings appear here once it is on.")
+            page:Note("This module is off. Turn it on on the General page or in the AddOns list; its settings appear here after a reload.")
         end
     else
         page:Note("Its settings appear here once " .. (plugin.addon or "its addon") .. " is installed and enabled.")

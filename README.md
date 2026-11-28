@@ -1,18 +1,24 @@
 # XpieUI-Forever
 
-A WoW Forever addon (Interface 16001): a settings shell with built-in plugins that make popular addons look like part of Blizzard's native interface. Ported from XpieHUD.
+A WoW Forever addon family (Interface 16001): a settings shell plus modules that make popular addons look like part of Blizzard's native interface. Ported from XpieHUD.
 
-| Plugin | Styles | Status |
+## Addons
+
+`XpieUI-Forever` is the shell: the settings window (`/xui`), the shared saved settings, and the native panels and widgets the modules use. Each module is its own addon that depends on the shell, so you can pick which ones load in the AddOns list (they're grouped under XpieUI-Forever). The General page of `/xui` has the same on/off switches. Either way, it takes a `/reload`.
+
+| Module (folder) | Styles | Status |
 |---|---|---|
-| Zygor Guides | ZygorGuidesViewerForever | Deliveries 1–3 done |
-| Quest Windows | Blizzard's quest, gossip and book windows (not compatible with quest-window replacements such as DialogueUI or Immersion: you choose one at login) | Deliveries 1–6 done: module choice, shared window position, font size, hide UI while talking, keyboard controls, speaker camera, Spoken integration (controls on the windows, highlighted words, a small box for a line that outlasts its window) ([plan](docs/quest-plan.md)) |
+| Zygor Guides (`XpieUI-Forever_Zygor`) | ZygorGuidesViewerForever | Deliveries 1–3 done |
+| Quest Windows (`XpieUI-Forever_Quest`) | Blizzard's quest, gossip and book windows (not compatible with quest-window replacements such as DialogueUI or Immersion: you choose one at login, and picking the other addon turns this module off) | Deliveries 1–6 done: module choice, shared window position, font size, hide UI while talking, keyboard controls, speaker camera, Spoken integration (controls on the windows, highlighted words, a small box for a line that outlasts its window) ([plan](docs/quest-plan.md)) |
 
-Each plugin only runs when the addon it styles is loaded, and can be turned off in settings (takes a `/reload`).
+A module only runs when the addon it styles is loaded. Settings live in the shell's `XpieUIForeverDB`, so a module keeps its settings while it's turned off.
+
+Upgrading from 0.10 (one addon with built-in plugins): install all the folders and restart WoW (new addons need a restart, not a `/reload`). A plugin you had turned off in XpieUI's settings is turned off in the AddOns list instead, with a note in chat.
 
 ## Develop and test
 
-- The addon itself is the `XpieUI-Forever/` folder; the rest of the repo (docs, tools) never ships.
-- `Tools/deploy.sh` copies it into `/Applications/World of Warcraft/_forever_/Interface/AddOns/XpieUI-Forever/` (set `WOW_FOREVER_ADDONS` to use another AddOns folder). Then `/reload` in game, or restart WoW if files were added.
+- Each addon is a folder at the repo root, named like its `.toc`: `XpieUI-Forever/` and `XpieUI-Forever_<Name>/`. A new module only needs a folder with `## Dependencies: XpieUI-Forever`, `## Group: XpieUI-Forever`, and a `RegisterPlugin` call with `module = addonName` (see `XpieUI-Forever/Core/Plugins.lua`). The rest of the repo (docs, tools) never ships.
+- `Tools/deploy.sh` copies every addon folder into `/Applications/World of Warcraft/_forever_/Interface/AddOns/` (or the first Windows path it finds; set `WOW_FOREVER_ADDONS` to use another AddOns folder). Then `/reload` in game, or restart WoW if files or addons were added.
 - Build plan: [docs/plan.md](docs/plan.md).
 
 ## Slash commands
@@ -20,8 +26,8 @@ Each plugin only runs when the addon it styles is loaded, and can be turned off 
 | Command | |
 |---|---|
 | `/xui`, `/xpieui` | Open or close the settings window (also reachable from Options > AddOns > XpieUI Forever) |
-| `/xui status` | Each plugin's state |
+| `/xui status` | Each module's state |
 | `/xui reset` | Reset all settings (type twice) |
-| `/xui zygor` | Check the Zygor plugin can see Zygor (testing) |
+| `/xui zygor` | Check the Zygor module can see Zygor (testing) |
 | `/xui zygorpos` | Report Zygor's window position and clamping (testing) |
 | `/xui arrowdebug` | Report Zygor arrow state changes in chat (troubleshooting) |

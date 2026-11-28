@@ -9,7 +9,7 @@ _G.XpieUI = addon
 addon.name = addonName
 addon.version = C_AddOns.GetAddOnMetadata(addonName, "Version") or "?"
 
--- Shell-level settings. Plugin settings live in XpieUIForeverDB.plugins[id].
+-- Shell-level settings. Plugin (module) settings live in XpieUIForeverDB.plugins[id].
 addon.defaults = {
     plugins = {},
 }
@@ -91,10 +91,14 @@ end, "Reset all settings (confirm twice)")
 
 addon:RegisterCommand("status", function()
     addon:Print(("version %s"):format(addon.version))
-    for _, plugin in ipairs(addon.plugins) do
-        addon:Print(("  %s: %s"):format(plugin.title, addon:GetPluginStatus(plugin)))
+    local modules = addon:GetModules()
+    if #modules == 0 then
+        addon:Print("  No modules installed.")
     end
-end, "Show each plugin's state")
+    for _, module in ipairs(modules) do
+        addon:Print(("  %s: %s"):format(module.title, addon:GetModuleStatus(module)))
+    end
+end, "Show each module's state")
 
 -- ---------------------------------------------------------------------------
 -- Options
@@ -126,7 +130,7 @@ function addon:Reset()
     for _, plugin in ipairs(self.plugins) do self:InitPluginDB(plugin) end
     self.resetPendingUntil = nil
     self:SettingsChanged()
-    self:Print("Settings reset to defaults. |cffffffff/reload|r to apply plugin on/off changes.")
+    self:Print("Settings reset to defaults. Modules stay on or off as set in the AddOns list.")
 end
 
 -- ---------------------------------------------------------------------------

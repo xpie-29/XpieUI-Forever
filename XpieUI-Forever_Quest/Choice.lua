@@ -1,4 +1,4 @@
--- Choice.lua  (XpieUI-Forever, Quest module)
+-- Choice.lua  (XpieUI-Forever_Quest module)
 -- XpieUI's quest module can't run beside the quest-window addons listed in
 -- Quest.lua (INCOMPATIBLE). When one of them is on at login, this asks which
 -- to keep, with a button for XpieUI and one for each that's running:

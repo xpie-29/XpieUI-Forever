@@ -1,4 +1,4 @@
--- Keys.lua  (XpieUI-Forever, Quest module)
+-- Keys.lua  (XpieUI-Forever_Quest module)
 -- Keyboard controls for the quest, gossip and book windows, keyboard & mouse
 -- only. While Forever's controller UI is on, none of this runs: Blizzard's
 -- own controller support handles the windows.

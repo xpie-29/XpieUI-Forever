@@ -1,4 +1,4 @@
--- SpokenWords.lua  (XpieUI-Forever, Quest module)
+-- SpokenWords.lua  (XpieUI-Forever_Quest module)
 -- Spoken Integration, part two: the words being read are marked in the quest,
 -- gossip and book windows' own text, and Spoken's own player and subtitles
 -- stay out of the way while one of those windows is open.

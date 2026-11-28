@@ -1,4 +1,4 @@
--- Badges.lua  (XpieUI-Forever, Quest module)
+-- Badges.lua  (XpieUI-Forever_Quest module)
 -- Number badges and key hints for the keyboard controls (keyboard & mouse
 -- only; hidden in combat and under the controller UI).
 --   gossip options     gold number centred on the dimmed option icon

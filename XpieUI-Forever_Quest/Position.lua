@@ -1,4 +1,4 @@
--- Position.lua  (XpieUI-Forever, Quest module)
+-- Position.lua  (XpieUI-Forever_Quest module)
 -- One shared, saved position for Blizzard's quest, gossip and book windows.
 -- Move one and they all open there.
 --

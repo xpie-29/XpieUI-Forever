@@ -1,4 +1,4 @@
--- Camera.lua  (XpieUI-Forever, Quest module)
+-- Camera.lua  (XpieUI-Forever_Quest module)
 -- Speaker Camera: while a quest or gossip window is open, the camera turns to
 -- the speaker, moves them to the side away from the window and zooms in a
 -- little. One fixed behaviour for keyboard & mouse and the controller alike

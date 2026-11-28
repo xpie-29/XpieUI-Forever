@@ -37,7 +37,7 @@ Not used: the Parchment addon, its 6 MB of masks, the quest-look hand-off, Guide
 
 ## The plugin
 
-- **Files:** `Plugins/Quest/` holds `Quest.lua` (registration, settings, status, the incompatible-addons list), `Choice.lua` (the choice window), `Position.lua`, `Fonts.lua`, `HideUI.lua`, `Camera.lua`, `Keys.lua`, `Badges.lua`, `Spoken.lua` (setting and controls row), `SpokenWords.lua` (word highlighting, Spoken's player) and `SpokenBox.lua` (the small box).
+- **Files:** `XpieUI-Forever_Quest/` (its own addon since 0.11; was `Plugins/Quest/`) holds `Quest.lua` (registration, settings, status, the incompatible-addons list), `Choice.lua` (the choice window), `Position.lua`, `Fonts.lua`, `HideUI.lua`, `Camera.lua`, `Keys.lua`, `Badges.lua`, `Spoken.lua` (setting and controls row), `SpokenWords.lua` (word highlighting, Spoken's player) and `SpokenBox.lua` (the small box).
 - **Registration:** `RegisterPlugin("quest", {...})` with no target addon, because it works on Blizzard's own windows.
 - **If an incompatible addon is loaded,** the user picks which quest module to use (section 0).
 
@@ -223,7 +223,7 @@ Either colour can also be **Class Colour** (stored as `"class"`, the player's cl
 - **On:** Spoken's controls sit at the top of our window, the words are highlighted in our window's text, and the small tooltip-style box takes over when the window closes mid-line.
 - **Off:** none of that is drawn. We call `Spoken:SetPlayerHost(nil)`, and Spoken works exactly as it does on its own: its own player window and subtitles, its own settings.
 
-It's built on Spoken's documented public API (`Spoken/API.lua`, `API_VERSION` 1). The hard requirement is `Spoken:IsCompatible(1)`, and every optional call checks first that the field exists, as Spoken's docs ask. The file is `Plugins/Quest/Spoken.lua`.
+It's built on Spoken's documented public API (`Spoken/API.lua`, `API_VERSION` 1). The hard requirement is `Spoken:IsCompatible(1)`, and every optional call checks first that the field exists, as Spoken's docs ask. The file is `XpieUI-Forever_Quest/Spoken.lua`.
 
 **How Spoken highlights today** (read from the source):
 - **Colours:** there are only two: deep red `#9c1a1a` on light (parchment) text and gold `#ffd100` on dark text (`Spoken/UI/WordMarks.lua:21-22`).

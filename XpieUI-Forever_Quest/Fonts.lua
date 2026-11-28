@@ -1,4 +1,4 @@
--- Fonts.lua  (XpieUI-Forever, Quest module)
+-- Fonts.lua  (XpieUI-Forever_Quest module)
 -- Font Size: Blizzard's quest fonts scaled by one percentage. Typeface,
 -- colours and flags stay Blizzard's; the windows keep their size and long
 -- text scrolls. These font objects are shared, so the quest text in the
