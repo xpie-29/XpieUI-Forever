@@ -3,8 +3,11 @@
 -- (default):
 --   * the guide window's own backgrounds and borders transparent, its banner
 --     art and logo hidden (the class icon stays)
---   * a native background panel behind the window (Core/Panels.lua), its gold
---     header bar laid over RestedXP's guide-name bar, the guide name in gold
+--   * a native background panel behind the whole window (Core/Panels.lua),
+--     its gold header bar on top titled "RestedXP"; the guide name in gold.
+--     RestedXP stacks, top to bottom: current steps (CurrentStepFrame, above
+--     RXPFrame itself), the guide-name bar, the step list (RXPFrame), so the
+--     panel attaches to our own frame spanning all of them
 --   * step boxes in RestedXP's theme colours at an adjustable opacity, no edges
 -- Style "original" leaves RestedXP's look alone (restored live).
 -- RestedXP's text already uses Blizzard's font (its themes take GameFontNormal's).
@@ -31,10 +34,9 @@ local core = XpieUI
 
 local TARGET = "RXPGuides"
 
--- RestedXP's panel defaults: the core's, no title (RestedXP shows the guide
--- name on the bar).
+-- RestedXP's panel defaults: the core's, titled "RestedXP".
 local PANEL_DEFAULTS = CopyTable(core.PANEL_DEFAULTS)
-PANEL_DEFAULTS.title = ""
+PANEL_DEFAULTS.title = "RestedXP"
 
 local plugin = core:RegisterPlugin("restedxp", {
     module      = addonName,
@@ -193,10 +195,18 @@ function plugin:Apply()
     ApplyArt()
 
     -- Native background panel behind the guide window; it resizes, fades and
-    -- hides with the window. Its gold header bar lies over the guide-name bar.
+    -- hides with the window. It follows our span frame: a plain child of
+    -- RXPFrame (no art, no mouse) from the top of the current steps, which
+    -- grow and shrink with the step, to the bottom of the window.
+    if not self.span then
+        local span = CreateFrame("Frame", nil, window)
+        local top = window.CurrentStepFrame or window.GuideName or window
+        span:SetPoint("TOPLEFT", top, "TOPLEFT")
+        span:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT")
+        self.span = span
+    end
     self.panel = self.panel or core:CreatePanel()
-    self.panel:Attach(window)
-    if window.GuideName then self.panel:SetHeaderAnchor(window.GuideName) end
+    self.panel:Attach(self.span)
     self.panel:SetStyle(self.db.panel)
     self.panel:SetActive(XpieStyle())
 end
