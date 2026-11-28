@@ -9,7 +9,7 @@ A WoW Forever addon family (Interface 16001): a settings shell plus modules that
 | Module (folder) | Styles | Status |
 |---|---|---|
 | Zygor Guides (`XpieUI-Forever_Zygor`) | ZygorGuidesViewerForever | Deliveries 1–3 done |
-| RestedXP Guides (`XpieUI-Forever_RestedXP`) | RXPGuides (its standard guide window, both step anchors; the V2 beta window keeps its own look) | Native panel, section headers for the guide name and step labels, tooltip-style step list (background and border opacity), text-only step boxes, Zygor-style scrollbar, Zygor step colour |
+| RestedXP Guides (`XpieUI-Forever_RestedXP`) | RXPGuides (its standard guide window, both step anchors; the V2 beta window keeps its own look) | Native panel, section headers for the guide name and step labels, tooltip-style step list (background and border opacity), text-only step boxes, Zygor-style scrollbar, Zygor step colour, gold waypoint arrow, Active Targets and Active Items windows as label rows over tooltip boxes |
 | Quest Windows (`XpieUI-Forever_Quest`) | Blizzard's quest, gossip and book windows (not compatible with quest-window replacements such as DialogueUI or Immersion: you choose one at login, and picking the other addon turns this module off) | Deliveries 1–6 done: module choice, shared window position, font size, hide UI while talking, keyboard controls, speaker camera, Spoken integration (controls on the windows, highlighted words, a small box for a line that outlasts its window) ([plan](docs/quest-plan.md)) |
 
 A module only runs when the addon it styles is loaded. Settings live in the shell's `XpieUIForeverDB`, so a module keeps its settings while it's turned off.
