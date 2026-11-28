@@ -23,6 +23,9 @@
 --   border   bool    tooltip border (tooltip look)
 --   padding  px      space around the attached window (negative = inside)
 --   title    string  text on the header bar ("" = none), in the tracker's header font
+-- Optional, tooltip look (not in PANEL_DEFAULTS; unset = Blizzard's tooltip):
+--   borderOpacity 0-100  border opacity when border is on (default 100)
+--   fill     {r,g,b}      background colour instead of the tooltip's
 --
 --   local panel = XpieUI:CreatePanel()
 --   panel:Attach(targetFrame)   -- sits behind target, resizes/fades with it
@@ -30,6 +33,7 @@
 --   panel:SetActive(true/false) -- show/hide (still follows target visibility)
 --   panel:SetHeaderAnchor(region)   -- lay the header bar over a region of the target
 --   panel:SetTitleInsets(left, right) -- keep the title clear of buttons on the bar
+--   panel:SetLevelOffset(n)     -- raise the panel n levels (between stacked panels)
 --   panel.headerFrame               -- anchor point for buttons a plugin puts on the bar
 
 local _, addon = ...
@@ -206,7 +210,7 @@ function PanelMixin:ApplyLayer()
     local target = self.target
     if not target then return end
     local strata = target:GetFrameStrata()
-    local base = math.max(0, target:GetFrameLevel() - 2)
+    local base = math.max(0, target:GetFrameLevel() - 2 + (self.levelOffset or 0))
     for _, f in ipairs({ self.frame, self.trackerBody, self.tooltipBody, self.headerFrame }) do
         f:SetFrameStrata(strata)
     end
@@ -237,12 +241,21 @@ function PanelMixin:SetStyle(style)
         self.trackerBody:SetAlpha(opacity)
     else
         local r, g, b = TooltipBackgroundColor()
+        if type(style.fill) == "table" then r, g, b = style.fill[1], style.fill[2], style.fill[3] end
         self.tooltipBody:SetCenterColor(r, g, b, opacity)
         local br, bg, bb = TooltipBorderColor()
-        self.tooltipBody:SetBorderColor(br, bg, bb, style.border and 1 or 0)
+        local borderAlpha = style.border and (style.borderOpacity or 100) / 100 or 0
+        self.tooltipBody:SetBorderColor(br, bg, bb, borderAlpha)
     end
 
     self:ApplyAnchors()
+    self:ApplyLayer()
+end
+
+-- Levels above the default (two below the target). ApplyLayer re-runs on
+-- every show, so this is kept rather than set once.
+function PanelMixin:SetLevelOffset(offset)
+    self.levelOffset = offset or 0
     self:ApplyLayer()
 end
 
