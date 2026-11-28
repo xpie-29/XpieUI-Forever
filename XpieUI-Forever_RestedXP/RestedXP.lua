@@ -439,7 +439,7 @@ local function ApplyNameBar()
             text:ClearAllPoints()
             text:SetPoint("LEFT", name, NAME_INSET, 0)
             text:SetPoint("RIGHT", name, -NAME_INSET, 0)
-            text:SetJustifyH("LEFT")
+            text:SetJustifyH("CENTER")
             text:SetWordWrap(false)
         end
     elseif not xpie and nameLayout then
@@ -657,10 +657,9 @@ end
 -- under the footer. We hang them from the step list instead, so the first
 -- "Step N" bar takes the footer row (its line is hidden, the gear moved to
 -- the header), its top LIST_GAP px under the list's bottom edge. The bar's
--- art is taller than RestedXP's label and centred on it, so rather than
--- assume sizes, the offset is measured after each layout (AlignCurrentSteps)
--- and corrected: the topmost visible part of the first step, art or label
--- or the step itself, ends LIST_GAP px under the list.
+-- art is taller than RestedXP's label and centred on it, so the offset is
+-- worked out after each layout (AlignCurrentSteps): the topmost part of the
+-- first step, art or label or the step itself, ends LIST_GAP px under the list.
 local LIST_GAP = 2
 local placeY = -10         -- current steps' top below the list; corrected by measuring
 local placing = false
@@ -678,32 +677,34 @@ local function PlaceCurrentSteps()
     placing = false
 end
 
--- The first step on screen (pool order is display order) and its top edge.
-local function FirstStepTop(current)
+-- How far the first step's label bar reaches above the step frame's top.
+-- RestedXP pins the first non-tip step's top to CurrentStepFrame's top, and
+-- its label 5px above the step (RXP_LABEL_RISE); our art is centred on the
+-- label row. Worked out from sizes rather than read from the screen, so it
+-- doesn't depend on when layout settles. 0 when the step has no label.
+local RXP_LABEL_RISE = 5
+local function FirstStepRise(current)
     for _, stepframe in ipairs(current.framePool or {}) do
-        if stepframe:IsShown() and stepframe:GetAlpha() > 0 and not (stepframe.step and stepframe.step.tip) then
+        if stepframe:IsShown() and not (stepframe.step and stepframe.step.tip) then
             local x = stepframe.xui
-            local top = stepframe:GetTop()
-            if x and x.row:IsShown() then
-                top = math.max(top or 0, x.row:GetTop() or 0, x.art and x.art:GetTop() or 0)
-            end
-            return top
+            if not (x and x.row:IsShown()) then return 0 end
+            local rowHeight = x.row:GetHeight() or 17
+            local artHeight = x.art and x.art:GetHeight() or rowHeight
+            return RXP_LABEL_RISE + math.max(0, (artHeight - rowHeight) / 2)
         end
     end
-    return current:GetTop()
+    return 0
 end
 
 local function AlignCurrentSteps()
     local window = Window()
     local current, list = window and window.CurrentStepFrame, window and window.BottomFrame
-    if not (current and list and list:IsShown() and XpieStyle()) then return end
+    if not (current and list and XpieStyle()) then return end
     local _, relativeTo = current:GetPoint(1)
     if relativeTo ~= list then return end   -- not our bottom placement
-    local listBottom, top = list:GetBottom(), FirstStepTop(current)
-    if not (listBottom and top) then return end
-    local delta = (listBottom - LIST_GAP) - top
-    if math.abs(delta) > 0.5 then
-        placeY = placeY + delta
+    local want = -(LIST_GAP + FirstStepRise(current))
+    if math.abs(want - placeY) > 0.01 then
+        placeY = want
         PlaceCurrentSteps()
     end
 end
@@ -972,4 +973,15 @@ core:RegisterCommand("rxp", function()
         core:GetPluginStatus(plugin), tostring(RXP() ~= nil), tostring(window ~= nil),
         tostring(V2()), tostring(plugin.panel ~= nil and plugin.panel.frame:IsShown()),
         tostring(plugin.listBox ~= nil and plugin.listBox.frame:IsShown()), tostring(ZygorInstalled())))
-end, "Check the RestedXP module can see RestedXP (testing)")
+    -- Each current step's label: RestedXP's alpha, our bar, the offset under the list.
+    local pool = window and window.CurrentStepFrame and window.CurrentStepFrame.framePool
+    for i, stepframe in ipairs(pool or {}) do
+        if stepframe:IsShown() then
+            local number, x = stepframe.number, stepframe.xui
+            core:Print(("  step %d: label %q alpha %.2f, bar %s, art %s, tip %s, offset %.1f"):format(
+                i, number and number.text and number.text:GetText() or "", number and number:GetAlpha() or -1,
+                tostring(x ~= nil and x.row:IsShown()), tostring(x ~= nil and x.art ~= nil and x.art:GetHeight()),
+                tostring(stepframe.step and stepframe.step.tip or false), placeY))
+        end
+    end
+end,"Check the RestedXP module can see RestedXP (testing)")
