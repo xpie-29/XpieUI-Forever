@@ -245,6 +245,67 @@ local function ApplyStep(stepframe)
     end
 end
 
+-- ---------------------------------------------------------------------------
+-- Room under the label: the label bar is taller than RestedXP's 17px label,
+-- so the step's text moves down LABEL_GAP px and the step grows to match
+-- (and the current-steps frame by the sum, so the panel still fits).
+-- RestedXP lays the text out again on every step change and progress update
+-- (CurrentStepFrame.UpdateText, post-hooked); we only add to the values it
+-- last wrote. A value differing from the one we wrote means RestedXP wrote
+-- it again, so it becomes the new base: running this twice never adds twice.
+-- ---------------------------------------------------------------------------
+local LABEL_GAP = 8
+
+local function Rebase(x, key, current)
+    if x[key .. "Set"] == nil or math.abs(current - x[key .. "Set"]) > 0.01 then
+        x[key .. "Base"] = current
+    end
+    return x[key .. "Base"]
+end
+
+local function ShiftStep(stepframe, extra)
+    local x = stepframe.xui
+    if not x then return 0 end
+    local first = stepframe.elements and stepframe.elements[1]
+    if first then
+        -- RestedXP pins the first line's TOPLEFT and TOPRIGHT to the frame.
+        local points = {}
+        for i = 1, first:GetNumPoints() do points[i] = { first:GetPoint(i) } end
+        for i, p in ipairs(points) do
+            if p[2] == stepframe then
+                local base = Rebase(x, "y" .. i, p[5] or 0)
+                local want = base - extra
+                if math.abs((p[5] or 0) - want) > 0.01 then first:SetPoint(p[1], p[2], p[3], p[4], want) end
+                x["y" .. i .. "Set"] = want
+            end
+        end
+    end
+    local base = Rebase(x, "h", stepframe:GetHeight())
+    local want = base + extra
+    if math.abs(stepframe:GetHeight() - want) > 0.01 then stepframe:SetHeight(want) end
+    x.hSet = want
+    return extra
+end
+
+local function ShiftSteps(window)
+    local current = window.CurrentStepFrame
+    local pool = current and current.framePool
+    if not pool then return end
+    local xpie, total = XpieStyle(), 0
+    for _, stepframe in pairs(pool) do
+        local number = stepframe.number
+        local tip = stepframe.step and stepframe.step.tip
+        local on = xpie and number and number:GetAlpha() > 0 and not tip
+        local added = ShiftStep(stepframe, on and LABEL_GAP or 0)
+        if stepframe:IsShown() and not tip then total = total + added end
+    end
+    current.xui = current.xui or {}
+    local base = Rebase(current.xui, "h", current:GetHeight())
+    local want = base > 0 and base + total or base
+    if math.abs(current:GetHeight() - want) > 0.01 then current:SetHeight(want) end
+    current.xui.hSet = want
+end
+
 -- Every frame we style, hooked once; new pooled step frames picked up.
 local function TrackFrames()
     local window = Window()
@@ -290,6 +351,7 @@ local function ApplySteps()
     end
     if current then
         for _, stepframe in pairs(current) do ApplyStep(stepframe) end
+        ShiftSteps(window)
     end
 end
 
@@ -302,13 +364,15 @@ end
 --   text       LEFT 29 / RIGHT 0 on the bar, centred, wrapping
 -- RestedXP writes the name as "<guide>\n<subgroup>"; we show it on one line.
 -- ---------------------------------------------------------------------------
-local NAME_HEIGHT = 26     -- our bar: the section header's height, roughly
-local NAME_INSET  = 8      -- text inset, like the tracker's "Quests"
+local NAME_HEIGHT    = 16  -- our bar: just the 9pt name, close under the header
+local NAME_FONT_SIZE = 9   -- RestedXP's is 11 (or its font-size setting + 2)
+local NAME_INSET     = 8   -- text inset, like the tracker's "Quests"
 local RXP_NAME_Y, RXP_NAME_HEIGHT, RXP_TEXT_LEFT = -9, 35, 29
 
 local nameLayout = false   -- our layout is applied
 local rawName              -- the name as RestedXP last wrote it
-local settingName = false  -- re-entrancy guard for the SetText post-hook
+local rxpFont              -- { path, size, flags } as RestedXP last set it
+local settingName = false  -- re-entrancy guard for the SetText / SetFont post-hooks
 local nameArt
 
 local function ShowName(text)
@@ -322,14 +386,38 @@ local function ShowName(text)
     settingName = false
 end
 
+-- RestedXP sets this font in several places (load, its font-size setting,
+-- custom themes); ours keeps its face and flags at NAME_FONT_SIZE.
+local function ShowNameFont(text)
+    if not (rxpFont and rxpFont[1]) then return end
+    settingName = true
+    if XpieStyle() then
+        text:SetFont(rxpFont[1], NAME_FONT_SIZE, rxpFont[3] or "")
+    else
+        text:SetFont(rxpFont[1], rxpFont[2] or 11, rxpFont[3] or "")
+    end
+    settingName = false
+end
+
 local function HookNameText(text)
     if text.xuiHooked then return end
     text.xuiHooked = true
     rawName = text:GetText()
+    rxpFont = { text:GetFont() }
     hooksecurefunc(text, "SetText", function(self, value)
         if settingName then return end
         rawName = value
         if XpieStyle() then ShowName(self) end
+    end)
+    hooksecurefunc(text, "SetFont", function(self, path, size, flags)
+        if settingName then return end
+        rxpFont = { path, size, flags }
+        if XpieStyle() then ShowNameFont(self) end
+    end)
+    hooksecurefunc(text, "SetFontObject", function(self)
+        if settingName then return end
+        rxpFont = { self:GetFont() }
+        if XpieStyle() then ShowNameFont(self) end
     end)
 end
 
@@ -378,10 +466,14 @@ local function ApplyNameBar()
     if footer and footer.bg then footer.bg:SetAlpha(alpha) end
     -- Resize grip invisible; it still resizes.
     if footer and footer.icon then footer.icon:SetAlpha(alpha) end
+    -- Footer line ("RestedXP Guides v4.11.40"): the current steps sit over it
+    -- in the bottom layout, and the gear moves to the header.
+    if footer and footer.text then footer.text:SetAlpha(alpha) end
 
     if text then
         HookNameText(text)
         ShowName(text)
+        ShowNameFont(text)
         if xpie then
             text:SetTextColor(NORMAL_FONT_COLOR:GetRGB())
             text:SetShadowColor(0, 0, 0, 1)
@@ -521,13 +613,51 @@ local function UpdateSpan()
     span:SetPoint("RIGHT", window, "RIGHT")
 end
 
+-- Bottom layout: RestedXP hangs the current steps from RXPFrame's bottom,
+-- under the footer. We hang them just under the step list instead (the
+-- footer line is hidden and the gear moves to the header), leaving room for
+-- the label, which pokes LABEL_OVERHANG px above the step (RestedXP's 5px).
+local LABEL_OVERHANG, LIST_GAP = 5, 4
+local placing = false
+
+local function PlaceCurrentSteps()
+    local window = Window()
+    local current, list = window and window.CurrentStepFrame, window and window.BottomFrame
+    if placing or not (current and list) or not XpieStyle() then return end
+    local _, relativeTo = current:GetPoint(1)
+    if relativeTo == window.GuideName then return end   -- top layout: leave it
+    placing = true
+    current:ClearAllPoints()
+    current:SetPoint("TOPLEFT", list, "BOTTOMLEFT", 0, -(LABEL_OVERHANG + LIST_GAP))
+    current:SetPoint("TOPRIGHT", list, "BOTTOMRIGHT", 0, -(LABEL_OVERHANG + LIST_GAP))
+    placing = false
+end
+
+-- RestedXP moves the current steps (layout setting, flips near the screen
+-- edge, after drags) by re-anchoring them; it sets two points, and each call
+-- is followed here, so ours always win.
+local function OnCurrentMoved()
+    if placing then return end
+    PlaceCurrentSteps()
+    UpdateSpan()
+end
+
+-- Re-run RestedXP's own placement (its setting, the screen-edge flip):
+-- switching style puts its anchors back or lets ours replace them.
+local function ReplaceCurrentSteps()
+    local window = Window()
+    -- RestedXP's placement reads the frame's position (screen-edge check).
+    local current = window and window.CurrentStepFrame
+    if current and current:GetTop() and window.SetStepFrameAnchor and not V2() then
+        window.SetStepFrameAnchor()
+    end
+end
+
 local function EnsureSpan(window)
     if plugin.span then return end
     plugin.span = CreateFrame("Frame", nil, window)
-    -- RestedXP moves the current steps (layout setting, flips near the
-    -- screen edge, after drags) by re-anchoring them: follow every move.
     if window.CurrentStepFrame then
-        hooksecurefunc(window.CurrentStepFrame, "SetPoint", UpdateSpan)
+        hooksecurefunc(window.CurrentStepFrame, "SetPoint", OnCurrentMoved)
     end
     UpdateSpan()
 end
@@ -548,6 +678,96 @@ local function ListStyle()
 end
 
 -- ---------------------------------------------------------------------------
+-- Settings gear on the header bar, like the Zygor module: Blizzard's gold
+-- gear (the Damage Meter's settings button art, 27px, 4px in, 2px down as
+-- Blizzard nudges it), its hover in the HIGHLIGHT layer, the pressed art on
+-- mouse down. It's RestedXP's own cog button (Footer.cog, it opens
+-- RestedXP's menu), moved; RestedXP re-textures it on every theme update, so
+-- its own art is hidden by alpha each time. The title starts after it.
+-- Original puts back RestedXP's size, anchors, level and art.
+-- ---------------------------------------------------------------------------
+local GEAR = {
+    normal = "common-dropdown-a-button-settings-shadowless",
+    pushed = "common-dropdown-a-button-settings-pressed-shadowless",
+    hover  = "common-dropdown-a-button-settings-hover-shadowless",
+    size = 27, x = 4, y = -2,
+}
+local TITLE_LEFT = GEAR.x + GEAR.size + 5
+local gear   -- { art, glow, on, saved }
+
+local function GearArtExists()
+    if GEAR.ok == nil then
+        local function has(name) return C_Texture.GetAtlasInfo(name) ~= nil end
+        GEAR.ok = has(GEAR.normal) and has(GEAR.pushed) and has(GEAR.hover)
+    end
+    return GEAR.ok
+end
+
+local function SetCogArtShown(cog, shown)
+    for _, tx in ipairs({ cog:GetNormalTexture(), cog:GetPushedTexture(),
+                          cog:GetHighlightTexture(), cog:GetDisabledTexture() }) do
+        if tx then tx:SetAlpha(shown and 1 or 0) end
+    end
+end
+
+local function ApplyGear(panel)
+    local window = Window()
+    local cog = window and window.Footer and window.Footer.cog
+    if not (cog and panel and GearArtExists()) then return end
+    if not gear then
+        gear = {}
+        gear.art = cog:CreateTexture(nil, "ARTWORK")
+        gear.art:SetAllPoints()
+        gear.art:SetAtlas(GEAR.normal)
+        gear.glow = cog:CreateTexture(nil, "HIGHLIGHT")
+        gear.glow:SetAllPoints()
+        gear.glow:SetAtlas(GEAR.hover)
+        gear.art:Hide()
+        gear.glow:Hide()
+        cog:HookScript("OnMouseDown", function()
+            if gear.on then gear.art:SetAtlas(GEAR.pushed) end
+        end)
+        local function Release() gear.art:SetAtlas(GEAR.normal) end
+        cog:HookScript("OnMouseUp", Release)
+        cog:HookScript("OnHide", Release)
+    end
+
+    if XpieStyle() then
+        if not gear.saved then
+            local points = {}
+            for i = 1, cog:GetNumPoints() do points[i] = { cog:GetPoint(i) } end
+            gear.saved = { points = points, level = cog:GetFrameLevel(), size = { cog:GetSize() } }
+        end
+        gear.on = true
+        SetCogArtShown(cog, false)
+        gear.art:SetAtlas(GEAR.normal)
+        gear.art:Show()
+        gear.glow:Show()
+        local header = panel.headerFrame
+        cog:SetSize(GEAR.size, GEAR.size)
+        cog:ClearAllPoints()
+        cog:SetPoint("LEFT", header, "LEFT", GEAR.x, GEAR.y)
+        local headerLevel = header:GetFrameLevel()
+        if cog:GetFrameLevel() <= headerLevel then cog:SetFrameLevel(headerLevel + 2) end
+        panel:SetTitleInsets(TITLE_LEFT, nil)
+    elseif gear.on then
+        gear.on = false
+        gear.art:Hide()
+        gear.glow:Hide()
+        SetCogArtShown(cog, true)
+        local saved = gear.saved
+        if saved then
+            cog:ClearAllPoints()
+            for _, p in ipairs(saved.points) do cog:SetPoint(unpack(p)) end
+            if saved.level then cog:SetFrameLevel(saved.level) end
+            if saved.size[1] then cog:SetSize(saved.size[1], saved.size[2]) end
+            gear.saved = nil
+        end
+        panel:SetTitleInsets(nil, nil)
+    end
+end
+
+-- ---------------------------------------------------------------------------
 -- Hooks and Apply
 -- ---------------------------------------------------------------------------
 local hooked = false
@@ -560,12 +780,15 @@ local function HookRestedXP()
         hooksecurefunc(window, "UpdateSubTheme", function()
             ApplySteps()
             ApplyNameBar()
+            if plugin.panel then ApplyGear(plugin.panel) end
         end)
     end
     if window.UpdateScrollBar then hooksecurefunc(window, "UpdateScrollBar", ApplyScrollBar) end
-    -- Step frames built, re-coloured or relabelled.
+    -- Step frames built, re-coloured, relabelled or their text laid out again.
     if rxp.SetStep then hooksecurefunc(rxp, "SetStep", ApplySteps) end
     if rxp.LoadGuide then hooksecurefunc(rxp, "LoadGuide", ApplySteps) end
+    local current = window.CurrentStepFrame
+    if current and current.UpdateText then hooksecurefunc(current, "UpdateText", ApplySteps) end
 end
 
 function plugin:Apply()
@@ -585,6 +808,14 @@ function plugin:Apply()
     self.panel:Attach(self.span)
     self.panel:SetStyle(self.db.panel)
     self.panel:SetActive(xpie)
+    ApplyGear(self.panel)
+
+    -- Style switched (or first run): RestedXP places the current steps again,
+    -- and the SetPoint hook puts them under the list in the bottom layout.
+    if self.placedFor ~= xpie then
+        self.placedFor = xpie
+        ReplaceCurrentSteps()
+    end
 
     if window.BottomFrame then
         self.listBox = self.listBox or core:CreatePanel()
