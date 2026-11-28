@@ -108,7 +108,7 @@ end
 -- Section-header art spanning `region`, centred on it vertically. The atlas is
 -- wider than the tracker's 260px header frame; the extra overhangs both ends,
 -- as in the tracker. nil when the art is missing in this client.
-local function CreateSectionArt(owner, region, sublevel)
+local function CreateSectionArt(owner, region, sublevel, height)
     local info = SectionArtInfo()
     if not info then return nil end
     local art = owner:CreateTexture(nil, "BACKGROUND", nil, sublevel or 1)
@@ -116,7 +116,7 @@ local function CreateSectionArt(owner, region, sublevel)
     local overhang = info.width and math.max(0, (info.width - 260) / 2) or 0
     art:SetPoint("LEFT", region, "LEFT", -overhang, 0)
     art:SetPoint("RIGHT", region, "RIGHT", overhang, 0)
-    art:SetHeight(info.height or 26)
+    art:SetHeight(height or info.height or 26)
     return art
 end
 
@@ -364,7 +364,8 @@ end
 --   text       LEFT 29 / RIGHT 0 on the bar, centred, wrapping
 -- RestedXP writes the name as "<guide>\n<subgroup>"; we show it on one line.
 -- ---------------------------------------------------------------------------
-local NAME_HEIGHT    = 16  -- our bar: just the 9pt name, close under the header
+local NAME_HEIGHT    = 14  -- our bar: just the 9pt name, close under the header
+local NAME_ART_HEIGHT = 18 -- the section art squeezed to suit a 9pt line
 local NAME_FONT_SIZE = 9   -- RestedXP's is 11 (or its font-size setting + 2)
 local NAME_INSET     = 8   -- text inset, like the tracker's "Quests"
 local RXP_NAME_Y, RXP_NAME_HEIGHT, RXP_TEXT_LEFT = -9, 35, 29
@@ -456,7 +457,7 @@ local function ApplyNameBar()
         end
     end
 
-    nameArt = nameArt or CreateSectionArt(name, name, 1)
+    nameArt = nameArt or CreateSectionArt(name, name, 1, NAME_ART_HEIGHT)
     if nameArt then nameArt:SetShown(xpie) end
     local alpha = xpie and 0 or 1
     if name.bg then name.bg:SetAlpha(alpha) end
@@ -464,11 +465,6 @@ local function ApplyNameBar()
     if name.classIcon then name.classIcon:SetAlpha(alpha) end
     local footer = window.Footer
     if footer and footer.bg then footer.bg:SetAlpha(alpha) end
-    -- Resize grip invisible; it still resizes.
-    if footer and footer.icon then footer.icon:SetAlpha(alpha) end
-    -- Footer line ("RestedXP Guides v4.11.40"): the current steps sit over it
-    -- in the bottom layout, and the gear moves to the header.
-    if footer and footer.text then footer.text:SetAlpha(alpha) end
 
     if text then
         HookNameText(text)
@@ -484,6 +480,50 @@ local function ApplyNameBar()
             if color then text:SetTextColor(unpack(color)) end
         end
     end
+end
+
+-- ---------------------------------------------------------------------------
+-- Footer: the version line ("RestedXP Guides v4.11.40") and the resize grip
+-- at 0% (the grip still resizes), the cog (moved to the header) at 100%.
+-- RestedXP sets all three alphas itself (addon:SortTimers fades them while
+-- timer bars use the footer row, and it runs after every step-anchor change),
+-- so each one's SetAlpha is post-hooked: whatever writes it, ours follows.
+-- Original lets RestedXP decide again (SortTimers re-run).
+-- ---------------------------------------------------------------------------
+local FOOTER_ALPHA = { text = 0, icon = 0, cog = 1 }   -- XpieUI style
+local settingAlpha = false
+local footerHooked = false
+
+local function ApplyFooter()
+    local window = Window()
+    local footer = window and window.Footer
+    if not footer then return end
+    local xpie = XpieStyle()
+    if not footerHooked then
+        footerHooked = true
+        for key in pairs(FOOTER_ALPHA) do
+            local region = footer[key]
+            if region then
+                hooksecurefunc(region, "SetAlpha", function(self)
+                    if settingAlpha or not XpieStyle() then return end
+                    settingAlpha = true
+                    self:SetAlpha(FOOTER_ALPHA[key])
+                    settingAlpha = false
+                end)
+            end
+        end
+    end
+    if xpie then
+        settingAlpha = true
+        for key, alpha in pairs(FOOTER_ALPHA) do
+            if footer[key] then footer[key]:SetAlpha(alpha) end
+        end
+        settingAlpha = false
+    elseif footer.xuiStyled then
+        local rxp = RXP()
+        if rxp and rxp.SortTimers then rxp:SortTimers() end
+    end
+    footer.xuiStyled = xpie
 end
 
 -- ---------------------------------------------------------------------------
@@ -614,10 +654,15 @@ local function UpdateSpan()
 end
 
 -- Bottom layout: RestedXP hangs the current steps from RXPFrame's bottom,
--- under the footer. We hang them just under the step list instead (the
--- footer line is hidden and the gear moves to the header), leaving room for
--- the label, which pokes LABEL_OVERHANG px above the step (RestedXP's 5px).
-local LABEL_OVERHANG, LIST_GAP = 5, 4
+-- under the footer. We hang them from the step list instead, so the first
+-- "Step N" bar takes the footer row (its line is hidden, the gear moved to
+-- the header), its top LIST_GAP px under the list's bottom edge. The bar's
+-- art is taller than RestedXP's label and centred on it, so rather than
+-- assume sizes, the offset is measured after each layout (AlignCurrentSteps)
+-- and corrected: the topmost visible part of the first step, art or label
+-- or the step itself, ends LIST_GAP px under the list.
+local LIST_GAP = 2
+local placeY = -10         -- current steps' top below the list; corrected by measuring
 local placing = false
 
 local function PlaceCurrentSteps()
@@ -628,9 +673,50 @@ local function PlaceCurrentSteps()
     if relativeTo == window.GuideName then return end   -- top layout: leave it
     placing = true
     current:ClearAllPoints()
-    current:SetPoint("TOPLEFT", list, "BOTTOMLEFT", 0, -(LABEL_OVERHANG + LIST_GAP))
-    current:SetPoint("TOPRIGHT", list, "BOTTOMRIGHT", 0, -(LABEL_OVERHANG + LIST_GAP))
+    current:SetPoint("TOPLEFT", list, "BOTTOMLEFT", 0, placeY)
+    current:SetPoint("TOPRIGHT", list, "BOTTOMRIGHT", 0, placeY)
     placing = false
+end
+
+-- The first step on screen (pool order is display order) and its top edge.
+local function FirstStepTop(current)
+    for _, stepframe in ipairs(current.framePool or {}) do
+        if stepframe:IsShown() and stepframe:GetAlpha() > 0 and not (stepframe.step and stepframe.step.tip) then
+            local x = stepframe.xui
+            local top = stepframe:GetTop()
+            if x and x.row:IsShown() then
+                top = math.max(top or 0, x.row:GetTop() or 0, x.art and x.art:GetTop() or 0)
+            end
+            return top
+        end
+    end
+    return current:GetTop()
+end
+
+local function AlignCurrentSteps()
+    local window = Window()
+    local current, list = window and window.CurrentStepFrame, window and window.BottomFrame
+    if not (current and list and list:IsShown() and XpieStyle()) then return end
+    local _, relativeTo = current:GetPoint(1)
+    if relativeTo ~= list then return end   -- not our bottom placement
+    local listBottom, top = list:GetBottom(), FirstStepTop(current)
+    if not (listBottom and top) then return end
+    local delta = (listBottom - LIST_GAP) - top
+    if math.abs(delta) > 0.5 then
+        placeY = placeY + delta
+        PlaceCurrentSteps()
+    end
+end
+
+-- Measured once layout has settled (positions update on the next frame).
+local alignPending = false
+local function QueueAlign()
+    if alignPending then return end
+    alignPending = true
+    C_Timer.After(0, function()
+        alignPending = false
+        AlignCurrentSteps()
+    end)
 end
 
 -- RestedXP moves the current steps (layout setting, flips near the screen
@@ -640,6 +726,7 @@ local function OnCurrentMoved()
     if placing then return end
     PlaceCurrentSteps()
     UpdateSpan()
+    QueueAlign()
 end
 
 -- Re-run RestedXP's own placement (its setting, the screen-edge flip):
@@ -780,15 +867,22 @@ local function HookRestedXP()
         hooksecurefunc(window, "UpdateSubTheme", function()
             ApplySteps()
             ApplyNameBar()
+            ApplyFooter()
             if plugin.panel then ApplyGear(plugin.panel) end
+            QueueAlign()
         end)
     end
     if window.UpdateScrollBar then hooksecurefunc(window, "UpdateScrollBar", ApplyScrollBar) end
-    -- Step frames built, re-coloured, relabelled or their text laid out again.
-    if rxp.SetStep then hooksecurefunc(rxp, "SetStep", ApplySteps) end
-    if rxp.LoadGuide then hooksecurefunc(rxp, "LoadGuide", ApplySteps) end
+    -- Step frames built, re-coloured, relabelled or their text laid out
+    -- again; their height changes, so the bottom-layout offset is re-measured.
+    local function StepsChanged()
+        ApplySteps()
+        QueueAlign()
+    end
+    if rxp.SetStep then hooksecurefunc(rxp, "SetStep", StepsChanged) end
+    if rxp.LoadGuide then hooksecurefunc(rxp, "LoadGuide", StepsChanged) end
     local current = window.CurrentStepFrame
-    if current and current.UpdateText then hooksecurefunc(current, "UpdateText", ApplySteps) end
+    if current and current.UpdateText then hooksecurefunc(current, "UpdateText", StepsChanged) end
 end
 
 function plugin:Apply()
@@ -809,13 +903,17 @@ function plugin:Apply()
     self.panel:SetStyle(self.db.panel)
     self.panel:SetActive(xpie)
     ApplyGear(self.panel)
+    ApplyFooter()
 
-    -- Style switched (or first run): RestedXP places the current steps again,
-    -- and the SetPoint hook puts them under the list in the bottom layout.
-    if self.placedFor ~= xpie then
-        self.placedFor = xpie
+    -- Current steps: ours under the list (bottom layout), measured into
+    -- place; switching to Original lets RestedXP place them again.
+    if xpie then
+        PlaceCurrentSteps()
+        QueueAlign()
+    elseif self.placedOurs then
         ReplaceCurrentSteps()
     end
+    self.placedOurs = xpie
 
     if window.BottomFrame then
         self.listBox = self.listBox or core:CreatePanel()
