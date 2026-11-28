@@ -672,36 +672,6 @@ local function HookTabs()
     end
 end
 
--- A gold line under the tab strip (the Objective Tracker's
--- "UI-World-Quest-golden-line"), on its own layer of our panel: above the
--- panel body, below Zygor's content.
-local TAB_LINE_ATLAS = "UI-World-Quest-golden-line"
-local tabLine
-
-local function ApplyTabLine(frame, panel)
-    local strip = frame.Controls and frame.Controls.TabContainer or (frame.Border and frame.Border.TabContainer)
-    if not (strip and panel) then return end
-    if not tabLine then
-        local holder = CreateFrame("Frame", nil, panel.frame)
-        holder:SetAllPoints(panel.frame)
-        holder:EnableMouse(false)
-        tabLine = holder:CreateTexture(nil, "ARTWORK")
-        local info = C_Texture.GetAtlasInfo(TAB_LINE_ATLAS)
-        if info then
-            tabLine:SetAtlas(TAB_LINE_ATLAS, false)
-            tabLine:SetHeight(math.max(1, math.min(info.height or 2, 6)))
-        else
-            tabLine:SetColorTexture(0, 0, 0, 0.6)
-            tabLine:SetHeight(1)
-        end
-        tabLine.holder = holder
-    end
-    tabLine.holder:SetFrameLevel(panel.headerFrame:GetFrameLevel())
-    tabLine:ClearAllPoints()
-    tabLine:SetPoint("LEFT", strip, "BOTTOMLEFT", 0, 0)
-    tabLine:SetPoint("RIGHT", strip, "BOTTOMRIGHT", 0, 0)
-    tabLine.holder:SetShown(XpieStyle())
-end
 
 -- ---------------------------------------------------------------------------
 -- Toolbar row (2e): prev / step number / next / icons as a tracker section
@@ -776,12 +746,15 @@ end
 -- ---------------------------------------------------------------------------
 -- Step list box: a second core panel in the tooltip look around Zygor's step
 -- list (Controls.Scroll, its scrollbar inside), filled #202020 like the
--- RestedXP module. It hides with the list and sits one level above the main
--- panel, under the steps.
+-- RestedXP module, LIST_PAD px larger than the list on every side so the
+-- steps and their highlights stay clear of its border. It hides with the
+-- list and sits one level above the main panel, under the steps.
 -- ---------------------------------------------------------------------------
+local LIST_PAD = 6
+
 local function ListStyle()
     return {
-        look = "tooltip", header = false, title = "", padding = 0, border = true,
+        look = "tooltip", header = false, title = "", padding = LIST_PAD, border = true,
         opacity = plugin.db.listOpacity or 80,
         borderOpacity = plugin.db.listBorder or 100,
         fill = STEP_COLOR,
@@ -797,10 +770,10 @@ end
 -- Zygor lays the window out in Frame:AlignFrame (Skins/Default/Skin.lua; run
 -- by its ApplySkin, option changes, drags and resizes), post-hooked here.
 -- Zygor sizes the window to its content plus fixed space for its controls,
--- so the list keeps Zygor's exact size and only moves: up ROW_HEIGHT px, into
--- the old toolbar space, and the row takes the ROW_HEIGHT px freed below it.
--- The progress bar stays where Zygor put it. Each is anchored to the window
--- border, using the offsets Zygor just wrote (read back after each layout).
+-- so the list keeps Zygor's exact size and only moves: up into the old
+-- toolbar space, its box resting on the tabs, and the row under the box.
+-- The progress bar stays where Zygor put it unless the row needs the room.
+-- Each uses the offsets Zygor just wrote (read back after each layout).
 -- Buttons are sized through Zygor's own force* fields, which its ApplySkin
 -- honours; their hover glow (Zygor insets it -3, outside the button) is put
 -- inside the button.
@@ -873,25 +846,35 @@ local function LayOutRow(frame)
     if not (toolbar and scroll and border and zygorLayout) then return end
     local s = zygorLayout.scroll
     local tl, br = s.TOPLEFT, s.BOTTOMRIGHT
+    local tabs, titleBar = border.TabContainer, border.TitleBar
+    if not (tabs and titleBar) then return end
 
-    -- The list: Zygor's size, ROW_HEIGHT px higher.
+    -- The list box sits on the tabs' bottom edge and the steps sit LIST_PAD px
+    -- inside it. Zygor's list height is kept: its top is now D + LIST_PAD px
+    -- under the window's top (D: title bar + tabs), so its bottom, measured
+    -- from the window's bottom, is Zygor's plus the difference.
+    local D = titleBar:GetHeight() + tabs:GetHeight()
+    local bottom = br[4] + (-tl[4]) - D - LIST_PAD
     scroll:ClearAllPoints()
-    scroll:SetPoint("TOPLEFT", border, tl[2], tl[3], tl[4] + ROW_HEIGHT)
-    scroll:SetPoint("BOTTOMRIGHT", border, br[2], br[3], br[4] + ROW_HEIGHT)
+    scroll:SetPoint("TOPLEFT", tabs, "BOTTOMLEFT", LIST_PAD, -LIST_PAD)
+    scroll:SetPoint("BOTTOMRIGHT", border, "BOTTOMRIGHT", br[3] - LIST_PAD, bottom)
 
-    -- The row: the ROW_HEIGHT px freed under the list.
+    -- The row: right under the list box.
+    local rowTop = bottom - LIST_PAD
     if rowSaved.toolbarHeight == nil then rowSaved.toolbarHeight = toolbar:GetHeight() end
     toolbar:ClearAllPoints()
-    toolbar:SetPoint("TOPLEFT", border, "BOTTOMLEFT", tl[3], br[4] + ROW_HEIGHT)
-    toolbar:SetPoint("TOPRIGHT", border, "BOTTOMRIGHT", br[3], br[4] + ROW_HEIGHT)
+    toolbar:SetPoint("TOPLEFT", border, "BOTTOMLEFT", tl[3], rowTop)
+    toolbar:SetPoint("TOPRIGHT", border, "BOTTOMRIGHT", br[3], rowTop)
     toolbar:SetHeight(ROW_HEIGHT)
 
-    -- The progress bar: where Zygor had it (its offset from the list's old bottom).
+    -- The progress bar: where Zygor had it, or right under the row if the row
+    -- now reaches lower than that.
     local p = zygorLayout.bar
     if bar and p then
+        local y = math.min(rowTop - ROW_HEIGHT, br[4] + p.TOPLEFT[4])
         bar:ClearAllPoints()
-        bar:SetPoint("TOPLEFT", border, "BOTTOMLEFT", tl[3] + p.TOPLEFT[3], br[4] + p.TOPLEFT[4])
-        bar:SetPoint("TOPRIGHT", border, "BOTTOMRIGHT", br[3] + p.TOPRIGHT[3], br[4] + p.TOPRIGHT[4])
+        bar:SetPoint("TOPLEFT", border, "BOTTOMLEFT", tl[3] + p.TOPLEFT[3], y)
+        bar:SetPoint("TOPRIGHT", border, "BOTTOMRIGHT", br[3] + p.TOPRIGHT[3], y)
     end
 
     -- Step number and icons, all centred on the row.
@@ -1035,7 +1018,6 @@ function plugin:Apply()
     ApplyGoldGlyphs(frame.Controls)
     HookTabs()
     StyleAllTabs()
-    ApplyTabLine(frame, self.panel)
     ApplyMinWidth(frame)
     ApplyRow(frame, false)
     ApplyToolbarHeader(frame, self.panel)
