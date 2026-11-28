@@ -36,6 +36,11 @@
 -- addon is picked: nothing of it acts, and it's off in the AddOns list from
 -- the next load.
 --
+-- A module that can't run beside other addons lists them in INCOMPATIBLE
+-- below (kept in the shell: the General page needs the list while the module
+-- is off and not loaded). Turning the module on there turns those off in the
+-- AddOns list too, so the next load doesn't ask to choose again.
+--
 -- A plugin with a target addon only runs if that addon is loaded.
 -- OnTargetLoaded is called once both the target and the module have loaded,
 -- whichever comes last, then OnLogin and Apply as usual.
@@ -44,6 +49,16 @@ local _, addon = ...
 
 addon.MODULE_PREFIX = "XpieUI-Forever_"
 addon.plugins = {}
+
+-- [module folder] = addon folders it can't run beside. The module reads its
+-- own entry (GetIncompatible) for its choice window and settings.
+local INCOMPATIBLE = {
+    ["XpieUI-Forever_Quest"] = { "DialogueUI", "Immersion" },
+}
+
+function addon:GetIncompatible(module)
+    return INCOMPATIBLE[module] or {}
+end
 
 local turnedOff = {}   -- titles of plugins switched off by the migration below
 
@@ -221,9 +236,30 @@ end
 -- taints Blizzard's gamepad UI when it closes (ADDON_ACTION_FORBIDDEN on
 -- SetPreferredGamepadInteractTarget). The settings window shows a Reload UI
 -- button instead.
+-- Turning a module on also turns off the installed addons it can't run
+-- beside (as its own "use XpieUI" choice does); turning it back off before a
+-- reload turns those on again.
+local othersOff = {}   -- [module folder] = addons its switch turned off this session
+
 function addon:SetModuleEnabled(name, enabled)
     enabled = not not enabled
-    if enabled then C_AddOns.EnableAddOn(name) else C_AddOns.DisableAddOn(name) end
+    if enabled then
+        C_AddOns.EnableAddOn(name)
+        local off = othersOff[name] or {}
+        for _, other in ipairs(self:GetIncompatible(name)) do
+            local _, _, _, _, reason = C_AddOns.GetAddOnInfo(other)
+            if reason ~= "MISSING" and reason ~= "DISABLED" then
+                C_AddOns.DisableAddOn(other)
+                off[#off + 1] = other
+                self:Print(("%s turned off in the AddOns list (after a reload): it can't run beside this module."):format(other))
+            end
+        end
+        othersOff[name] = off
+    else
+        C_AddOns.DisableAddOn(name)
+        for _, other in ipairs(othersOff[name] or {}) do C_AddOns.EnableAddOn(other) end
+        othersOff[name] = nil
+    end
     C_AddOns.SaveAddOns()
     wanted[name] = enabled
     self:RefreshSettings()

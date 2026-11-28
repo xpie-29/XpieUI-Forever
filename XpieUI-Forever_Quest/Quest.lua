@@ -19,12 +19,11 @@ local addonName = ...
 local core = XpieUI
 
 -- Quest-window addons this module can't run beside. Folder names: used to
--- find them and in the text the player reads. To cover another one, add it
--- here; the choice window and the Quest Module setting follow.
-local INCOMPATIBLE = {
-    "DialogueUI",
-    "Immersion",
-}
+-- find them and in the text the player reads. Listed in the shell
+-- (INCOMPATIBLE in Core/Plugins.lua), which needs them while this module is
+-- off; to cover another one, add it there. The choice window, the Quest
+-- Module setting and the General page's Quest Windows switch follow.
+local INCOMPATIBLE = core:GetIncompatible(addonName)
 
 -- Camera addons the Speaker Camera stands down for (it would fight their
 -- camera settings). Folder names, also shown in the setting's text.
@@ -134,7 +133,7 @@ function plugin:UseOtherAddon(chosen)
         ReloadUI()
     else
         core:RefreshSettings()   -- nothing hooked: no "reload needed" notice
-        core:Print(("Quest windows: using %s. To switch back, turn Quest Windows on in /xui or the AddOns list."):format(chosen))
+        core:Print(("Quest windows: using %s. To switch back, turn Quest Windows on on the General page of /xui and reload: that turns %s off too. Turning Quest Windows on in the AddOns list instead, turn %s off there as well."):format(chosen, chosen, chosen))
     end
 end
 

@@ -37,7 +37,7 @@ Not used: the Parchment addon, its 6 MB of masks, the quest-look hand-off, Guide
 
 ## The plugin
 
-- **Files:** `XpieUI-Forever_Quest/` (its own addon since 0.11; was `Plugins/Quest/`) holds `Quest.lua` (registration, settings, status, the incompatible-addons list), `Choice.lua` (the choice window), `Position.lua`, `Fonts.lua`, `HideUI.lua`, `Camera.lua`, `Keys.lua`, `Badges.lua`, `Spoken.lua` (setting and controls row), `SpokenWords.lua` (word highlighting, Spoken's player) and `SpokenBox.lua` (the small box).
+- **Files:** `XpieUI-Forever_Quest/` (its own addon since 0.11; was `Plugins/Quest/`) holds `Quest.lua` (registration, settings, status), `Choice.lua` (the choice window), `Position.lua`, `Fonts.lua`, `HideUI.lua`, `Camera.lua`, `Keys.lua`, `Badges.lua`, `Spoken.lua` (setting and controls row), `SpokenWords.lua` (word highlighting, Spoken's player) and `SpokenBox.lua` (the small box).
 - **Registration:** `RegisterPlugin("quest", {...})` with no target addon, because it works on Blizzard's own windows.
 - **If an incompatible addon is loaded,** the user picks which quest module to use (section 0).
 
@@ -45,7 +45,7 @@ Not used: the Parchment addon, its 6 MB of masks, the quest-look hand-off, Guide
 
 Some addons replace Blizzard's quest and gossip windows, and this module works on those windows, so the two can't run together.
 
-**The list:** `INCOMPATIBLE` at the top of `Quest.lua`, by addon folder name. To cover another addon, add its folder name there; the choice window, the Quest Module setting and the status line all follow. The names appear nowhere else in the code, only in that list and in the text the player reads.
+**The list:** `INCOMPATIBLE` in the shell's `Core/Plugins.lua`, under the module's folder name (`XpieUI-Forever_Quest`), by addon folder name. It lives in the shell because the General page needs it while the Quest module is off and not loaded; `Quest.lua` reads its own entry (`GetIncompatible`). To cover another addon, add its folder name there; the choice window, the Quest Module setting, the General page's switch and the status line all follow. The names appear nowhere else in the code, only in that list and in the text the player reads.
 
 **When the choice appears:** at login or reload, if any listed addon is loaded and the Quest plugin is enabled.
 - Until the user chooses, the Quest plugin stays inactive (no hooks, no keys, no camera) and the other addon works as normal.
@@ -62,11 +62,13 @@ Some addons replace Blizzard's quest and gossip windows, and this module works o
 | Choice | What happens |
 |---|---|
 | **Use XpieUI** | `C_AddOns.DisableAddOn` for every installed listed addon, `C_AddOns.SaveAddOns()`, then a reload from the button click. The Quest plugin runs after the reload. |
-| **Use <addon>** | The Quest plugin is switched off (`db.enabled = false`), that addon stays on and any other listed addon is turned off. No reload is needed when the chosen addon is the only one running, because the plugin never hooked anything. |
+| **Use <addon>** | The Quest module stands down for the session and is turned off in the AddOns list (`TurnOffModule`). That addon stays on and any other listed addon is turned off. No reload is needed when the chosen addon is the only one running, because the module never hooked anything; chat then says how to switch back. |
 
-**Remembered:** the choice is saved, so the note never repeats on its own. It only comes back if both end up on again: a listed addon turned back on in the AddOns list while the Quest plugin is enabled, or the Quest plugin turned back on while a listed addon is enabled.
+**Remembered:** the choice is saved in the AddOns list, so the note never repeats on its own. It only comes back if both end up on again: a listed addon turned back on in the AddOns list while the Quest module is on, or the Quest module turned back on in the AddOns list while a listed addon is on.
 
-**Switching later:** the Quest page has a **Quest Module** choice (XpieUI plus each installed listed addon) that does the same thing. Choosing an addon that isn't loaded turns it on, the others off, and reloads.
+**Switching later:**
+- **While XpieUI is in use,** the Quest page has a **Quest Module** choice (XpieUI plus each installed listed addon) that does the same as the note. Choosing an addon that isn't loaded turns it on, the others off, and reloads.
+- **While another addon is in use,** the Quest module is off, so it has no page. Turn **Quest Windows** on on the General page of `/xui` and reload: the switch also turns every installed listed addon off in the AddOns list, so the note doesn't come back. Turning the switch off again before the reload turns those addons back on. Turning the Quest module on in the AddOns list instead leaves the listed addon on; turn it off there too, or the note asks again at the next load.
 
 **Which characters:**
 - `DisableAddOn` and `EnableAddOn` are called **without** a character name: the probe showed that passing the player's name changes nothing on Forever, while no name changes every character.
@@ -79,7 +81,6 @@ Settings page, the whole list:
 | Setting | Default |
 |---|---|
 | Quest Module | XpieUI or a listed addon (shown when one is installed) |
-| Enabled | on |
 | Font Size | 100%, from 80 to 150% |
 | Hide UI While Talking | on |
 | Speaker Camera | on |
