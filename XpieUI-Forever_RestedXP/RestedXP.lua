@@ -2,13 +2,21 @@
 -- RestedXP Guides (RXPGuides) in the native WoW Forever style. Style "xpieui"
 -- (default):
 --   * the guide window's own backgrounds and borders transparent, its banner
---     art and logo hidden (the class icon stays)
+--     art, logo and class icon hidden
 --   * a native background panel behind the whole window (Core/Panels.lua),
---     its gold header bar on top titled "RestedXP"; the guide name in gold.
---     RestedXP stacks, top to bottom: current steps (CurrentStepFrame, above
---     RXPFrame itself), the guide-name bar, the step list (RXPFrame), so the
---     panel attaches to our own frame spanning all of them
+--     its gold header bar on top titled "RestedXP"
+--   * the guide-name bar as a tracker section header (the art behind "Quests"):
+--     the guide name on one line, left, in gold, the bar moved up so it no
+--     longer overlaps the top of the step list (RestedXP hid that overlap
+--     under its banner art)
 --   * step boxes in RestedXP's theme colours at an adjustable opacity, no edges
+--
+-- RestedXP's two layouts ("Anchor" in its settings, and it flips by itself
+-- near the screen edge): the current steps (CurrentStepFrame) sit either
+--   top     above the guide-name bar, above RXPFrame itself
+--   bottom  below RXPFrame (under the footer)
+-- so the panel attaches to our own span frame, re-anchored to cover the
+-- guide-name bar, step list and current steps whenever RestedXP moves them.
 -- Style "original" leaves RestedXP's look alone (restored live).
 -- RestedXP's text already uses Blizzard's font (its themes take GameFontNormal's).
 --
@@ -119,30 +127,151 @@ local function TrackFrames()
 end
 
 -- ---------------------------------------------------------------------------
--- Art on the guide-name bar and footer: RestedXP sets their images, never
--- their alpha, so hiding by alpha sticks.
+-- Guide-name bar as a tracker section header. RestedXP sets the bar's images
+-- but never their alpha, so hiding by alpha sticks; it sets the bar's anchors,
+-- height and text anchors once, at load (GuideWindow.lua), so ours stick too.
+-- Its own values, put back for the Original style:
+--   GuideName  BOTTOMLEFT/BOTTOMRIGHT on BottomFrame's top, y -9; height 35
+--   text       LEFT 29 / RIGHT 0 on the bar, centred, wrapping
+-- RestedXP writes the name as "<guide>\n<subgroup>"; we show it on one line.
 -- ---------------------------------------------------------------------------
-local function ApplyArt()
+local SECTION_HEADER_ATLAS = "UI-QuestTracker-Secondary-Objective-Header"
+local NAME_HEIGHT = 26     -- our bar: the section header's height, roughly
+local NAME_INSET  = 8      -- text inset, like the tracker's "Quests"
+local RXP_NAME_Y, RXP_NAME_HEIGHT, RXP_TEXT_LEFT = -9, 35, 29
+
+local nameLayout = false   -- our layout is applied
+local rawName              -- the name as RestedXP last wrote it
+local settingName = false  -- re-entrancy guard for the SetText post-hook
+local sectionArt
+
+local function ShowName(text)
+    if not rawName then return end
+    settingName = true
+    if XpieStyle() then
+        text:SetText((rawName:gsub("%s*\n%s*", " - ")))
+    else
+        text:SetText(rawName)
+    end
+    settingName = false
+end
+
+local function HookNameText(text)
+    if text.xuiHooked then return end
+    text.xuiHooked = true
+    rawName = text:GetText()
+    hooksecurefunc(text, "SetText", function(self, value)
+        if settingName then return end
+        rawName = value
+        if XpieStyle() then ShowName(self) end
+    end)
+end
+
+local function SectionArt(name)
+    if sectionArt then return sectionArt end
+    local info = C_Texture.GetAtlasInfo(SECTION_HEADER_ATLAS)
+    if not info then return nil end   -- art missing in this client: plain bar
+    sectionArt = name:CreateTexture(nil, "BACKGROUND", nil, 1)
+    sectionArt:SetAtlas(SECTION_HEADER_ATLAS, false)
+    -- The atlas is wider than the tracker's 260px header frame; the extra
+    -- overhangs both ends, as in the tracker.
+    local overhang = info.width and math.max(0, (info.width - 260) / 2) or 0
+    sectionArt:SetPoint("LEFT", name, "LEFT", -overhang, 0)
+    sectionArt:SetPoint("RIGHT", name, "RIGHT", overhang, 0)
+    sectionArt:SetHeight(info.height or NAME_HEIGHT)
+    return sectionArt
+end
+
+local function ApplyNameBar()
     local window = Window()
-    local name, footer = window and window.GuideName, window and window.Footer
-    if not name then return end
+    local name, list = window and window.GuideName, window and window.BottomFrame
+    if not (name and list) then return end
+    local text = name.text
     local xpie = XpieStyle()
-    local shown = xpie and 0 or 1
-    if name.bg then name.bg:SetAlpha(shown) end
-    if name.icon then name.icon:SetAlpha(shown) end
-    if footer and footer.bg then footer.bg:SetAlpha(shown) end
-    -- Guide name in Blizzard's gold, like a tracker section header.
-    if name.text then
+
+    if xpie and not nameLayout then
+        nameLayout = true
+        name:ClearAllPoints()
+        name:SetPoint("BOTTOMLEFT", list, "TOPLEFT", 0, 0)
+        name:SetPoint("BOTTOMRIGHT", list, "TOPRIGHT", 0, 0)
+        name:SetHeight(NAME_HEIGHT)
+        if text then
+            text:ClearAllPoints()
+            text:SetPoint("LEFT", name, NAME_INSET, 0)
+            text:SetPoint("RIGHT", name, -NAME_INSET, 0)
+            text:SetJustifyH("LEFT")
+            text:SetWordWrap(false)
+        end
+    elseif not xpie and nameLayout then
+        nameLayout = false
+        name:ClearAllPoints()
+        name:SetPoint("BOTTOMLEFT", list, "TOPLEFT", 0, RXP_NAME_Y)
+        name:SetPoint("BOTTOMRIGHT", list, "TOPRIGHT", 0, RXP_NAME_Y)
+        name:SetHeight(RXP_NAME_HEIGHT)
+        if text then
+            text:ClearAllPoints()
+            text:SetPoint("LEFT", name, RXP_TEXT_LEFT, 0)
+            text:SetPoint("RIGHT", name, 0, 0)
+            text:SetJustifyH("CENTER")
+            text:SetWordWrap(true)
+        end
+    end
+
+    local art = SectionArt(name)
+    if art then art:SetShown(xpie) end
+    local alpha = xpie and 0 or 1
+    if name.bg then name.bg:SetAlpha(alpha) end
+    if name.icon then name.icon:SetAlpha(alpha) end
+    if name.classIcon then name.classIcon:SetAlpha(alpha) end
+    if window.Footer and window.Footer.bg then window.Footer.bg:SetAlpha(alpha) end
+
+    if text then
+        HookNameText(text)
+        ShowName(text)
         if xpie then
-            name.text:SetTextColor(NORMAL_FONT_COLOR:GetRGB())
-            name.text:SetShadowColor(0, 0, 0, 1)
-            name.text:SetShadowOffset(1, -1)
+            text:SetTextColor(NORMAL_FONT_COLOR:GetRGB())
+            text:SetShadowColor(0, 0, 0, 1)
+            text:SetShadowOffset(1, -1)
         else
             local rxp = RXP()
             local color = rxp and rxp.activeTheme and rxp.activeTheme.textColor
-            if color then name.text:SetTextColor(unpack(color)) end
+            if color then text:SetTextColor(unpack(color)) end
         end
     end
+end
+
+-- ---------------------------------------------------------------------------
+-- Span: our plain child of RXPFrame (no art, no mouse) that the panel follows,
+-- from the top of whichever comes first (current steps or guide-name bar) to
+-- the bottom of whichever comes last (step list/footer or current steps). The
+-- current steps grow and shrink with the step, and the span follows them.
+-- ---------------------------------------------------------------------------
+local function UpdateSpan()
+    local window, span = Window(), plugin.span
+    if not (window and span) then return end
+    local current, name = window.CurrentStepFrame, window.GuideName
+    local top, bottom = name or window, window
+    if current then
+        -- Top layout: anchored to the guide-name bar. Bottom: to RXPFrame.
+        local _, relativeTo = current:GetPoint(1)
+        if relativeTo == name then top = current else bottom = current end
+    end
+    span:ClearAllPoints()
+    span:SetPoint("TOP", top, "TOP")
+    span:SetPoint("BOTTOM", bottom, "BOTTOM")
+    span:SetPoint("LEFT", window, "LEFT")
+    span:SetPoint("RIGHT", window, "RIGHT")
+end
+
+local function EnsureSpan(window)
+    if plugin.span then return end
+    plugin.span = CreateFrame("Frame", nil, window)
+    -- RestedXP moves the current steps (layout setting, flips near the
+    -- screen edge, after drags) by re-anchoring them: follow every move.
+    if window.CurrentStepFrame then
+        hooksecurefunc(window.CurrentStepFrame, "SetPoint", UpdateSpan)
+    end
+    UpdateSpan()
 end
 
 -- Everything we track, at our alpha (XpieUI) or RestedXP's (Original).
@@ -179,7 +308,7 @@ local function HookRestedXP()
     if window.UpdateSubTheme then
         hooksecurefunc(window, "UpdateSubTheme", function()
             ApplyBackdrops()
-            ApplyArt()
+            ApplyNameBar()
         end)
     end
     -- Step frames built or re-coloured.
@@ -192,19 +321,12 @@ function plugin:Apply()
     if not window then return end
     HookRestedXP()
     ApplyBackdrops()
-    ApplyArt()
+    ApplyNameBar()
 
-    -- Native background panel behind the guide window; it resizes, fades and
-    -- hides with the window. It follows our span frame: a plain child of
-    -- RXPFrame (no art, no mouse) from the top of the current steps, which
-    -- grow and shrink with the step, to the bottom of the window.
-    if not self.span then
-        local span = CreateFrame("Frame", nil, window)
-        local top = window.CurrentStepFrame or window.GuideName or window
-        span:SetPoint("TOPLEFT", top, "TOPLEFT")
-        span:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT")
-        self.span = span
-    end
+    -- Native background panel behind the guide window (see Span above); it
+    -- resizes, fades and hides with the window.
+    EnsureSpan(window)
+    UpdateSpan()
     self.panel = self.panel or core:CreatePanel()
     self.panel:Attach(self.span)
     self.panel:SetStyle(self.db.panel)
