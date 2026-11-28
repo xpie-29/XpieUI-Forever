@@ -186,14 +186,20 @@ local function Restyle(f)
 end
 
 -- ---------------------------------------------------------------------------
--- Current steps: the "Step N" label on section-header art, a #202020 box
--- behind the step's text only. RestedXP pins the label at the frame's
--- top-left, 7px in and 5px above it (GuideWindow.lua); our label row (a
--- plain frame at the step frame's own level, under the label's text) spans
--- the step's width at the label's height, and the text box starts under it.
--- When a step has no title RestedXP hides the label (alpha 0): then no row,
--- and the box starts at the frame's top.
+-- Current steps: a "Step N" row like the guide-name bar (14px, the 9pt
+-- label on section-header art squeezed to 18px, 8px in), then a #202020 box
+-- behind the step's text only. The row is the top STEP_ROW_HEIGHT px of the
+-- step frame; RestedXP's label frame (7px in, 5px above the step) stays put
+-- with its backdrop cleared, its text moved onto our row. When a step shows
+-- no label the row is hidden and the box starts at the frame's top.
+-- RestedXP's own text layout, put back for Original: CENTER on the label
+-- frame at (2, 1), centred; its font is remembered when we change the size.
 -- ---------------------------------------------------------------------------
+local STEP_ROW_HEIGHT = 14
+local STEP_ART_HEIGHT = 18
+local STEP_FONT_SIZE  = 9
+local STEP_INSET      = 8
+
 local function DecorateStep(stepframe)
     if stepframe.xui then return stepframe.xui end
     local number = stepframe.number
@@ -202,14 +208,49 @@ local function DecorateStep(stepframe)
     x.row = CreateFrame("Frame", nil, stepframe)
     x.row:SetFrameLevel(stepframe:GetFrameLevel())
     x.row:EnableMouse(false)
-    -- Left and top follow the label; right is the frame's right edge at the
-    -- label's top (RestedXP's 5px), so the two anchors agree.
-    x.row:SetPoint("TOPLEFT", number, "TOPLEFT", -7, 0)
-    x.row:SetPoint("TOPRIGHT", stepframe, "TOPRIGHT", 0, 5)
-    x.art = CreateSectionArt(x.row, x.row, 1)
+    x.row:SetPoint("TOPLEFT", stepframe, "TOPLEFT")
+    x.row:SetPoint("TOPRIGHT", stepframe, "TOPRIGHT")
+    x.row:SetHeight(STEP_ROW_HEIGHT)
+    x.art = CreateSectionArt(x.row, x.row, 1, STEP_ART_HEIGHT)
     x.box = stepframe:CreateTexture(nil, "BACKGROUND", nil, -1)
     stepframe.xui = x
     return x
+end
+
+-- The label text: on our row at 9pt (XpieUI), or back on RestedXP's label.
+local function LayOutLabel(x, number, xpie)
+    local text = number.text
+    if not text then return end
+    local path, size, flags = text:GetFont()
+    if xpie then
+        if path and size and math.abs(size - STEP_FONT_SIZE) > 0.01 then
+            x.font = { path, size, flags }
+            text:SetFont(path, STEP_FONT_SIZE, flags or "")
+        end
+        if not x.moved then
+            x.moved = true
+            text:ClearAllPoints()
+            text:SetPoint("LEFT", x.row, "LEFT", STEP_INSET, 0)
+            text:SetJustifyH("LEFT")
+        end
+        text:SetTextColor(NORMAL_FONT_COLOR:GetRGB())
+        text:SetShadowColor(0, 0, 0, 1)
+        text:SetShadowOffset(1, -1)
+    else
+        if x.font and path then
+            text:SetFont(x.font[1], x.font[2], x.font[3] or "")
+            x.font = nil
+        end
+        if x.moved then
+            x.moved = false
+            text:ClearAllPoints()
+            text:SetPoint("CENTER", number, 2, 1)
+            text:SetJustifyH("CENTER")
+        end
+        local rxp = RXP()
+        local color = rxp and rxp.activeTheme and rxp.activeTheme.textColor
+        if color then text:SetTextColor(unpack(color)) end
+    end
 end
 
 local function ApplyStep(stepframe)
@@ -232,7 +273,6 @@ local function ApplyStep(stepframe)
     end
     stepframe.xuiLabel = xpie
     local labelShown = number:GetAlpha() > 0
-    x.row:SetHeight(number:GetHeight() or 17)
     x.row:SetShown(xpie and labelShown)
     x.box:SetShown(xpie)
     if xpie then
@@ -245,30 +285,19 @@ local function ApplyStep(stepframe)
         x.box:SetPoint("BOTTOMRIGHT", stepframe, "BOTTOMRIGHT")
         x.box:SetColorTexture(STEP_COLOR[1], STEP_COLOR[2], STEP_COLOR[3], StepAlpha())
     end
-    local text = number.text
-    if text then
-        if xpie then
-            text:SetTextColor(NORMAL_FONT_COLOR:GetRGB())
-            text:SetShadowColor(0, 0, 0, 1)
-            text:SetShadowOffset(1, -1)
-        else
-            local rxp = RXP()
-            local color = rxp and rxp.activeTheme and rxp.activeTheme.textColor
-            if color then text:SetTextColor(unpack(color)) end
-        end
-    end
+    LayOutLabel(x, number, xpie)
 end
 
 -- ---------------------------------------------------------------------------
--- Room under the label: the label bar is taller than RestedXP's 17px label,
--- so the step's text moves down LABEL_GAP px and the step grows to match
--- (and the current-steps frame by the sum, so the panel still fits).
+-- Room for the label row: the step's text moves down LABEL_GAP px (the
+-- row's height) and the step grows to match (and the current-steps frame by
+-- the sum, so the panel still fits).
 -- RestedXP lays the text out again on every step change and progress update
 -- (CurrentStepFrame.UpdateText, post-hooked); we only add to the values it
 -- last wrote. A value differing from the one we wrote means RestedXP wrote
 -- it again, so it becomes the new base: running this twice never adds twice.
 -- ---------------------------------------------------------------------------
-local LABEL_GAP = 8
+local LABEL_GAP = STEP_ROW_HEIGHT
 
 local function Rebase(x, key, current)
     if x[key .. "Set"] == nil or math.abs(current - x[key .. "Set"]) > 0.01 then
@@ -678,12 +707,11 @@ end
 -- Bottom layout: RestedXP hangs the current steps from RXPFrame's bottom,
 -- under the footer. We hang them from the step list instead, so the first
 -- "Step N" bar takes the footer row (its line is hidden, the gear moved to
--- the header), its top LIST_GAP px under the list's bottom edge. The bar's
--- art is taller than RestedXP's label and centred on it, so the offset is
--- worked out after each layout (AlignCurrentSteps): the topmost part of the
--- first step, art or label or the step itself, ends LIST_GAP px under the list.
-local LIST_GAP = 2
-local placeY = -10         -- current steps' top below the list; corrected by measuring
+-- the header): the first visible step's top (its 14px label row, the
+-- name-bar twin) sits LIST_GAP px under the list's bottom edge, re-worked
+-- after each layout (AlignCurrentSteps).
+local LIST_GAP = 0         -- the Step N row starts at the list's bottom edge
+local placeY = 0           -- current steps' top below the list
 local placing = false
 
 local function PlaceCurrentSteps()
@@ -699,27 +727,19 @@ local function PlaceCurrentSteps()
     placing = false
 end
 
--- How far the first step's label bar reaches above the step frame's top.
--- RestedXP pins the first non-tip step's top to CurrentStepFrame's top, and
--- its label 5px above the step (RXP_LABEL_RISE); our art is centred on the
--- label row. Worked out from sizes rather than read from the screen, so it
--- doesn't depend on when layout settles. 0 when the step has no label.
--- RestedXP keeps steps it hides (done sticky steps) in the layout at alpha 0
--- and 1px tall, so the first step on screen can sit below the frame's top:
--- that drop is read back as a difference of two edges, which doesn't depend
--- on where the frame is on screen.
-local RXP_LABEL_RISE = 5
+-- How far the first step on screen sits above CurrentStepFrame's top (so
+-- 0 or negative). RestedXP pins the first non-tip step's top to the frame's
+-- top, but keeps steps it hides (done sticky steps) in the layout at alpha 0
+-- and 1px tall, so the first step on screen can sit lower: that drop is read
+-- back as a difference of two edges, which doesn't depend on where the frame
+-- is on screen. The label row is inside the step, so it adds nothing.
 local function FirstStepRise(current)
     for _, stepframe in ipairs(current.framePool or {}) do
         if stepframe:IsShown() and stepframe:GetAlpha() > 0 and not (stepframe.step and stepframe.step.tip) then
             local drop = 0
             local top, frameTop = current:GetTop(), stepframe:GetTop()
             if top and frameTop then drop = top - frameTop end
-            local x = stepframe.xui
-            if not (x and x.row:IsShown()) then return -drop end
-            local rowHeight = x.row:GetHeight() or 17
-            local artHeight = x.art and x.art:GetHeight() or rowHeight
-            return RXP_LABEL_RISE + math.max(0, (artHeight - rowHeight) / 2) - drop
+            return -drop
         end
     end
     return 0
