@@ -1,14 +1,15 @@
 -- GuideMenu.lua  (XpieUI-Forever_Zygor module)
 -- Zygor's Guide Menu (Home / Featured / Current / Recent) in the native style,
 -- the XpieUI style only:
---   * the XpieUI settings window's look: an outer Dialog frame over near-black,
---     titled "Guide Menu", Blizzard's red close button in its corner
---   * the Home / Featured / Current / Recent tabs as the settings window's red
---     buttons (normal, hover, pressed; the open tab highlighted) over the list
+--   * the settings kit's look (XpieUI.Kit, as the XpieUI settings window):
+--     the world map's metal frame over Blizzard's rock background, "Guide
+--     Menu" in its title bar, the red close button in its corner
+--   * the Home / Featured / Current / Recent tabs as Forever's options tabs
+--     on a bronze rule over the columns
 --   * each section (left column, guide list, wide and full columns, details)
---     in the settings' inner Options frame, columns spaced apart so content
---     keeps clear of the borders; Zygor's backdrops and grey lines cleared,
---     section titles gold
+--     and each Home widget on a dark face with a thin bronze edge, 6px clear
+--     of its content, columns spaced apart; Zygor's backdrops and grey lines
+--     cleared, section and widget titles gold
 --   * Blizzard's font instead of Zygor's Open Sans everywhere in the menu,
 --     and in Zygor's options pages (its ZygorFontDialog* font objects)
 --   * Zygor's mascot art and "no guide" / "no image" placeholders hidden
@@ -30,38 +31,30 @@
 local _, ns = ...
 
 local MENU_TITLE = "Guide Menu"
-local CLOSE_SIZE, CLOSE_X = 24, -4   -- the settings window's close button
--- Layout, as in the XpieUI settings window: an outer Dialog frame, and an
--- inner Options frame BOX px outside each column, so content keeps clear of
--- the borders. The Options nine-slice draws its line ~10px inside its edge,
--- so BOX 16 puts the line 6px outside the column; columns sit GAP apart.
-local OUTER_SIDE = 30        -- outer frame edge to the menu, sides and bottom
-local OUTER_TOP = 44         -- room for the title above the tabs
-local BOX = 16
+-- Layout: the kit frame round the menu, each column on a face CLEAR px
+-- outside it; columns sit GAP apart; the tabs on a rule just above the faces.
+local OUTER_SIDE = 18        -- kit frame edge to the menu, sides and bottom
+local OUTER_TOP = 36         -- the title bar and the tab row above the menu
+local CLEAR = 6
 local GAP = 22
-local BG_ALPHA = 0.85        -- extra black under the Dialog frame's own 80%
-local BOX_LINE = 10          -- how far inside its edge the Options frame draws its line
--- Top tabs: the settings window's red buttons, in a row that spans the
--- guide list's frame from line to line (so no tab crosses a gap).
+local RULE_UP = 4            -- the tab row's rule, above the faces' top edge
 local TAB_ORDER = { "Home", "Featured", "Current", "Recent", "Suggested", "Options" }
-local TAB_HEIGHT = 36        -- the settings page buttons (the art has its own margin)
-local TAB_Y = BOX - BOX_LINE -- row bottom on the frame's top line
 local SECTIONS = { "MenuColumn", "CenterColumn", "WideColumn", "FullColumn", "RightColumn" }
 local OPTION_FONTS = { "ZygorFontDialog", "ZygorFontDialogGray", "ZygorFontDialogLarge", "ZygorFontDialogSmall" }
 
 local styled = false        -- our look is on
 local hooked = false
-local outer                 -- the Dialog frame around the menu
-local boxes = {}            -- [section key] = inner Options frame
+local outer                 -- the kit frame around the menu
+local boxes = {}            -- [section key] = face behind a column
 local savedLayout = {}      -- [frame] = { points, width, height }: Zygor's layout
-local widgetBoxes = {}      -- [Home widget frame] = Options frame line
-local redTabs = {}          -- [Zygor tab button] = our red button
-local closeArt              -- { art, glow, saved = { points, level, size } }
+local widgetBoxes = {}      -- [Home widget frame] = face behind it
+local kitTabs = {}          -- [Zygor tab button] = our tab
 local fontSaved = {}        -- [font string or font object] = { path, size, flags }
 
 local function GuideMenu() return _G.ZGV and _G.ZGV.GuideMenu end
 local function MainFrame() local gm = GuideMenu() return gm and gm.MainFrame end
 local function Xpie() return ns.XpieStyle and ns.XpieStyle() end
+local function Kit() return ns.core.Kit end
 
 -- ---------------------------------------------------------------------------
 -- Fonts: anything drawn in Zygor's Open Sans switches to Blizzard's font at
@@ -116,88 +109,39 @@ end
 
 local function SetGold(fs)
     if not fs then return end
-    fs:SetTextColor(NORMAL_FONT_COLOR:GetRGB())
+    local head = ns.core.Kit.HEAD   -- the kit's section-heading gold
+    fs:SetTextColor(head[1], head[2], head[3])
     fs:SetShadowColor(0, 0, 0, 1)
     fs:SetShadowOffset(1, -1)
 end
 
 -- ---------------------------------------------------------------------------
--- Close button: Blizzard's red X on our header bar (the guide viewer's too).
+-- Close button: the kit frame has its own (CreateOuter); Zygor's stays in
+-- place, invisible and click-through.
 -- ---------------------------------------------------------------------------
-local CLOSE = { normal = "RedButton-Exit", pushed = "RedButton-exit-pressed", hover = "RedButton-Highlight" }
-
-local function SetButtonArtAlpha(button, alpha)
-    for _, tx in ipairs({ button:GetNormalTexture(), button:GetPushedTexture(),
-                          button:GetHighlightTexture(), button:GetDisabledTexture() }) do
-        if tx then tx:SetAlpha(alpha) end
-    end
-end
-
-local StyleClose_anchor   -- the outer frame (set before StyleClose runs)
-
 local function StyleClose(button, on)
     if not button then return end
-    if on and not closeArt then
-        if not C_Texture.GetAtlasInfo(CLOSE.normal) then return end   -- art missing: keep Zygor's X
-        closeArt = {}
-        closeArt.art = button:CreateTexture(nil, "ARTWORK")
-        closeArt.art:SetAllPoints()
-        closeArt.glow = button:CreateTexture(nil, "HIGHLIGHT")
-        closeArt.glow:SetAllPoints()
-        closeArt.glow:SetAtlas(CLOSE.hover)
-        closeArt.glow:SetBlendMode("ADD")
-        button:HookScript("OnMouseDown", function()
-            if styled then closeArt.art:SetAtlas(CLOSE.pushed) end
-        end)
-        local function Release() closeArt.art:SetAtlas(CLOSE.normal) end
-        button:HookScript("OnMouseUp", Release)
-        button:HookScript("OnHide", Release)
-    end
-    if not closeArt then return end
-    if on then
-        if not closeArt.saved then
-            local points = {}
-            for i = 1, button:GetNumPoints() do points[i] = { button:GetPoint(i) } end
-            closeArt.saved = { points = points, level = button:GetFrameLevel(), size = { button:GetSize() } }
-        end
-        SetButtonArtAlpha(button, 0)
-        closeArt.art:SetAtlas(CLOSE.normal)
-        closeArt.art:Show()
-        closeArt.glow:Show()
-        button:SetSize(CLOSE_SIZE, CLOSE_SIZE)
-        button:ClearAllPoints()
-        button:SetPoint("TOPRIGHT", StyleClose_anchor, "TOPRIGHT", CLOSE_X, CLOSE_X)
-    elseif closeArt.saved then
-        closeArt.art:Hide()
-        closeArt.glow:Hide()
-        SetButtonArtAlpha(button, 1)
-        local saved = closeArt.saved
-        button:ClearAllPoints()
-        for _, p in ipairs(saved.points) do button:SetPoint(unpack(p)) end
-        button:SetFrameLevel(saved.level)
-        button:SetSize(saved.size[1], saved.size[2])
-        closeArt.saved = nil
-    end
+    button:SetAlpha(on and 0 or 1)
+    button:EnableMouse(not on)
 end
 
 -- ---------------------------------------------------------------------------
--- Top tabs: the settings window's red Game Menu buttons
--- (MainMenuFrameButtonTemplate: its normal, hover and pressed art), one per
--- Zygor tab, side by side over the guide list's frame. A click goes to
--- Zygor's own tab; the open tab keeps the hover highlight, like the open page
--- in the settings window. Zygor's tabs stay in place, invisible and
--- click-through, while ours show (Zygor marks its open tab with LeftDecor).
+-- Top tabs: Forever's options tabs (Kit.Tab, MinimalTabTemplate), one per
+-- Zygor tab, side by side from the left column's face, on a bronze rule
+-- across the menu. A click goes to Zygor's own tab; the open one (Zygor marks
+-- it with LeftDecor) is selected. Zygor's tabs stay in place, invisible and
+-- click-through, while ours show.
 -- ---------------------------------------------------------------------------
+local tabRule
+
 local function TabActive(button)
     return button.LeftDecor and button.LeftDecor:IsShown()
 end
 
-local function MakeRedTab(ztab)
-    local parent = ztab:GetParent()
-    local ok, b = pcall(CreateFrame, "Button", nil, parent, "MainMenuFrameButtonTemplate")
-    if not ok then b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate") end
+local function MakeKitTab(ztab, key)
+    local b = Kit().Tab(ztab:GetParent(), ztab:GetText() or key)
     b:SetScript("OnClick", function()
-        if SOUNDKIT then PlaySound(SOUNDKIT.IG_MAINMENU_OPTION) end
+        if SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_TAB then PlaySound(SOUNDKIT.IG_CHARACTER_INFO_TAB) end
         ztab:Click()
     end)
     return b
@@ -205,38 +149,36 @@ end
 
 local function StyleTabs(on)
     local MF = MainFrame()
-    local tabs, list = MF and MF.Header and MF.Header.Tabs, MF and MF.CenterColumn
-    if not (tabs and list) then return end
-    -- Shown tabs share the guide list frame's width, line to line.
-    local shown = {}
-    for _, key in ipairs(TAB_ORDER) do
-        if tabs[key] and tabs[key]:IsShown() then shown[#shown + 1] = tabs[key] end
+    local tabs, menu, right = MF and MF.Header and MF.Header.Tabs, MF and MF.MenuColumn, MF and MF.RightColumn
+    if not (tabs and menu and right) then return end
+    if on and outer then
+        tabRule = tabRule or Kit().Rule(outer)
+        tabRule:ClearAllPoints()
+        tabRule:SetPoint("TOPLEFT", menu, "TOPLEFT", -CLEAR, CLEAR + RULE_UP)
+        tabRule:SetPoint("TOPRIGHT", right, "TOPRIGHT", CLEAR, CLEAR + RULE_UP)
     end
-    local inset = BOX - BOX_LINE
-    local width = (list:GetWidth() + 2 * inset) / math.max(#shown, 1)
+    if tabRule then tabRule:SetShown(on) end
     local prev
     for _, key in ipairs(TAB_ORDER) do
         local z = tabs[key]
-        local b = z and redTabs[z]
+        local b = z and kitTabs[z]
         if z and on and not b then
-            b = MakeRedTab(z)
-            redTabs[z] = b
+            b = MakeKitTab(z, key)
+            kitTabs[z] = b
         end
         if b then
             if on then
                 z:SetAlpha(0)
                 z:EnableMouse(false)
-                b:SetText(z:GetText() or key)
-                b:SetSize(width, TAB_HEIGHT)
                 b:ClearAllPoints()
                 if prev then
-                    b:SetPoint("LEFT", prev, "RIGHT")
+                    b:SetPoint("BOTTOMLEFT", prev, "BOTTOMRIGHT", 2, 0)
                 else
-                    b:SetPoint("BOTTOMLEFT", list, "TOPLEFT", -inset, TAB_Y)
+                    b:SetPoint("BOTTOMLEFT", menu, "TOPLEFT", -CLEAR, CLEAR + RULE_UP)
                 end
                 b:SetShown(z:IsShown())
                 if z:IsShown() then prev = b end
-                if TabActive(z) then b:LockHighlight() else b:UnlockHighlight() end
+                b:SetKitSelected(TabActive(z) and true or false)
             else
                 b:Hide()
                 z:SetAlpha(1)
@@ -277,8 +219,9 @@ end
 -- ---------------------------------------------------------------------------
 -- Frame, sections, titles
 -- ---------------------------------------------------------------------------
--- The outer frame: the settings window's Dialog border over near-black,
--- the title above the tabs. It sits behind the menu (two levels below) and
+-- The kit frame round the menu (the world map's metal frame, rock
+-- background), the title in its bar and its close button on a layer of their
+-- own above the frame art. It sits behind the menu (two levels below) and
 -- drags the menu like Zygor's own frame does.
 local function CreateOuter(MF)
     local f = CreateFrame("Frame", nil, MF:GetParent() or UIParent)
@@ -295,24 +238,24 @@ local function CreateOuter(MF)
         if fn then fn(MF) else MF:StopMovingOrSizing() end
     end)
 
-    local ok, border = pcall(CreateFrame, "Frame", nil, f, "DialogBorderTranslucentTemplate")
-    if not ok then
-        border = CreateFrame("Frame", nil, f, "BackdropTemplate")
-        border:SetAllPoints()
-        border:SetBackdrop({
-            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-            edgeSize = 16, insets = { left = 4, right = 4, top = 4, bottom = 4 },
-        })
-    end
-    f.border = border
-    local dark = border:CreateTexture(nil, "BACKGROUND", nil, -8)
-    dark:SetPoint("TOPLEFT", 6, -6)
-    dark:SetPoint("BOTTOMRIGHT", -6, 6)
-    dark:SetColorTexture(0, 0, 0, BG_ALPHA)
-
-    f.title = border:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
-    f.title:SetPoint("TOP", 0, -15)
+    local titleH = Kit().Frame(f)
+    f.chrome = CreateFrame("Frame", nil, f)
+    f.chrome:SetAllPoints()
+    f.title = f.chrome:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     f.title:SetText(MENU_TITLE)
+    local close = CreateFrame("Button", nil, f.chrome, "UIPanelCloseButtonNoScripts")
+    close:SetHitRectInsets(-4, -4, -4, -4)
+    close:SetScript("OnClick", function()
+        local gm = GuideMenu()
+        if gm and gm.Hide then gm:Hide() else MF:Hide() end
+    end)
+    if titleH > 0 then
+        f.title:SetPoint("TOP", 0, -4)
+        close:SetPoint("TOPRIGHT", 1, 0)
+    else
+        f.title:SetPoint("TOP", 0, -16)
+        close:SetPoint("TOPRIGHT", -4, -4)
+    end
 
     MF:HookScript("OnShow", function() f:SetShown(styled) end)
     MF:HookScript("OnHide", function() f:Hide() end)
@@ -323,20 +266,22 @@ local function LayerOuter(MF)
     local level = math.max(0, MF:GetFrameLevel() - 2)
     outer:SetFrameStrata(MF:GetFrameStrata())
     outer:SetFrameLevel(level)
-    outer.border:SetFrameLevel(level)
+    if outer.kitFrame then outer.kitFrame:SetFrameLevel(level) end
+    -- (title and close: outside the menu's area, so above it is fine)
+    outer.chrome:SetFrameLevel(MF:GetFrameLevel() + 10)
 end
 
--- The settings window's inner frame (Edit Mode's OptionsFrame nine-slice),
--- BOX px outside a column, one level below it.
-local function MakeBox(column, out)
-    out = out or BOX
-    local box = CreateFrame("Frame", nil, column)
-    box:SetPoint("TOPLEFT", -out, out)
-    box:SetPoint("BOTTOMRIGHT", out, -out)
+-- A face behind a column or widget (the kit's tile look: dark face, thin
+-- bronze edge), CLEAR px outside it, one level below it.
+local function MakeBox(column)
+    local K = Kit()
+    local box = CreateFrame("Frame", nil, column, "BackdropTemplate")
+    box:SetPoint("TOPLEFT", -CLEAR, CLEAR)
+    box:SetPoint("BOTTOMRIGHT", CLEAR, -CLEAR)
     box:EnableMouse(false)
-    if NineSliceUtil and NineSliceUtil.GetLayout and NineSliceUtil.GetLayout("UniqueCornersLayout") then
-        pcall(NineSliceUtil.ApplyLayoutByName, box, "UniqueCornersLayout", "OptionsFrame")
-    end
+    box:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    box:SetBackdropColor(K.FACE[1], K.FACE[2], K.FACE[3], 0.55)
+    box:SetBackdropBorderColor(K.BRONZE[1], K.BRONZE[2], K.BRONZE[3], 0.8)
     return box
 end
 
@@ -396,8 +341,8 @@ local function LayOutColumns(MF)
 end
 
 -- Home widgets: Zygor's grey backdrop removed (SetBackdrop(nil); its hover
--- recolouring then has nothing to colour), an Options frame line 6px
--- outside each widget instead (as on the columns), and the widget's title gold. Zygor's own skin pass
+-- recolouring then has nothing to colour), a face behind each instead (as
+-- on the columns), and the widget's title gold. Zygor's own skin pass
 -- (Widgets:ApplySkin) puts the backdrop back for Original.
 local function WidgetFrames()
     local W = _G.ZGV and _G.ZGV.Widgets
@@ -420,11 +365,11 @@ local function StyleWidgets(on)
         end
         local box = widgetBoxes[frame]
         if on and not box then
-            box = MakeBox(frame, BOX)
+            box = MakeBox(frame)
             widgetBoxes[frame] = box
         end
         if box then
-            box:SetFrameLevel(frame:GetFrameLevel())
+            box:SetFrameLevel(math.max(0, frame:GetFrameLevel() - 1))
             box:SetShown(on)
         end
     end
@@ -432,7 +377,6 @@ end
 
 local function StyleFrame(MF, on)
     outer = outer or CreateOuter(MF)
-    StyleClose_anchor = outer
     LayerOuter(MF)
     outer:SetShown(on and MF:IsShown())
 
@@ -484,11 +428,11 @@ end
 -- ---------------------------------------------------------------------------
 -- Options pages (Zygor's AceGUI-3.0-Z widgets): the XpieUI settings
 -- window's controls.
---   check boxes  Blizzard's UI-CheckBox art: Zygor's widgets draw it
---                themselves when its skin's StyleAceGUI is off, so
---                ZGV.UI.SkinData answers false for that one key while our
---                style is on (the widgets read it each time they skin)
---                (box kept under the tick)
+--   check boxes  Forever's options check box (checkbox-minimal, the kit's),
+--                on the Blizzard check box Zygor's widgets draw when its
+--                skin's StyleAceGUI is off: ZGV.UI.SkinData answers false
+--                for that one key while our style is on (the widgets read it
+--                each time they skin); the box stays under the tick
 --   sliders      Blizzard's minimal slider with steppers, laid over Zygor's
 --   dropdowns    Blizzard's dropdown (common-dropdown-textholder, gold
 --                common-dropdown-a-button arrow with hover / pressed art)
@@ -572,12 +516,33 @@ end
 
 -- Check boxes: Zygor hides the box when the tick shows (its own art has
 -- both in one); Blizzard's tick goes on top of the box.
+-- With the kit: Forever's options check box (checkbox-minimal, as in the
+-- settings window), the tick on the box. Radio buttons keep Blizzard's.
 local function StyleCheckBox(widget)
-    if not styled then return end
-    local bg = widget.checkbg
-    local tex = bg and bg:GetTexture()
-    if tex == 130755 or (type(tex) == "string" and tex:lower():find("ui%-checkbox%-up")) then
+    local bg, check, hl = widget.checkbg, widget.check, widget.highlight
+    if not (bg and check) then return end
+    local tex = bg:GetTexture()
+    local isText = type(tex) == "string" and tex:lower() or ""
+    if tex == 130843 or isText:find("radiobutton", 1, true) then   -- a radio button
+        widget.kitBox = nil
+        return
+    end
+    local blizBox = tex == 130755 or isText:find("ui%-checkbox%-up") ~= nil
+    if styled and (blizBox or widget.kitBox) and Kit().HasAtlas("checkbox-minimal") then
+        widget.kitBox = true
+        bg:SetAtlas("checkbox-minimal")
+        bg:SetSize(20, 20)
+        check:SetAtlas("checkmark-minimal")
+        check:SetBlendMode("BLEND")
+        if hl then
+            hl:SetAtlas("checkbox-minimal")
+            hl:SetBlendMode("ADD")
+            hl:SetAlpha(0.25)
+        end
         bg:Show()
+    elseif not styled and widget.kitBox then
+        widget.kitBox = nil
+        if hl then hl:SetAlpha(1) end
     end
 end
 

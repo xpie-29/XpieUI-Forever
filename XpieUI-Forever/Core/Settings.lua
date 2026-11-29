@@ -494,13 +494,20 @@ local function CreateWindow()
     -- The world map's metal frame and rock background; the title in its bar.
     local titleH = addon.Kit.Frame(frame)
     frame.titleHeight = titleH
-    frame.Title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    -- Title and close button on their own layer above the frame art (the
+    -- nine-slice is a child frame, so it would draw over the window's own
+    -- regions); re-levelled whenever the window is raised.
+    local chrome = CreateFrame("Frame", nil, frame)
+    chrome:SetAllPoints()
+    local function Relevel() chrome:SetFrameLevel(frame:GetFrameLevel() + 20) end
+    Relevel()
+    frame:HookScript("OnShow", Relevel)
+    frame.Title = chrome:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     frame.Title:SetText(CATEGORY_NAME .. "  " .. addon.Kit.MUTED .. addon.version .. "|r")
 
     -- Red close button (our own OnClick: no HideUIPanel), over everything,
     -- a little easier to catch than it looks.
-    local close = CreateFrame("Button", nil, frame, "UIPanelCloseButtonNoScripts")
-    close:SetFrameLevel(frame:GetFrameLevel() + 20)
+    local close = CreateFrame("Button", nil, chrome, "UIPanelCloseButtonNoScripts")
     close:SetHitRectInsets(-4, -4, -4, -4)
     close:SetScript("OnClick", function() frame:Hide() end)
     frame.CloseButton = close
