@@ -34,11 +34,12 @@ local TAB_FONT_SIZE = 14     -- Zygor's 16 in Open Sans; Blizzard's font reads l
 local CLOSE_SIZE, CLOSE_X = 24, -4   -- the settings window's close button
 -- Layout, as in the XpieUI settings window: an outer Dialog frame, and an
 -- inner Options frame BOX px outside each column, so content keeps clear of
--- the borders. Columns sit GAP apart (BOX + 8 + BOX).
-local OUTER_SIDE = 22        -- outer frame edge to the menu, sides and bottom
+-- the borders. The Options nine-slice draws its line ~10px inside its edge,
+-- so BOX 16 puts the line 6px outside the column; columns sit GAP apart.
+local OUTER_SIDE = 30        -- outer frame edge to the menu, sides and bottom
 local OUTER_TOP = 36         -- room for the title above the tabs
-local BOX = 8
-local GAP = 24
+local BOX = 16
+local GAP = 22
 local BG_ALPHA = 0.85        -- extra black under the Dialog frame's own 80%
 local SECTIONS = { "MenuColumn", "CenterColumn", "WideColumn", "FullColumn", "RightColumn" }
 local OPTION_FONTS = { "ZygorFontDialog", "ZygorFontDialogGray", "ZygorFontDialogLarge", "ZygorFontDialogSmall" }
