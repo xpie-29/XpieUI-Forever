@@ -388,7 +388,7 @@ end
 -- the four bags and the reagent slot hidden, the keyring moved next to the
 -- backpack. Nothing here is protected, so the arrow works in combat too.
 -- ---------------------------------------------------------------------------
-local ARROW_ATLAS = "bag-arrow"   -- points right
+local ARROW_ATLAS = "bag-arrow"   -- points left
 local ARROW_LONG, ARROW_SHORT = 16, 10
 local bagArrow
 local keyAnchor       -- the keyring's own anchor, while we've moved it
@@ -397,16 +397,12 @@ local function BagsOn() return XpieUIForeverDB and XpieUIForeverDB.tweaks and Xp
 local function BagsFolded() return XpieUIForeverDB.tweaks.bagsFolded end
 
 -- The arrow's art pointing a way: "right", "left", "up" or "down".
-local TURN = { right = 0, up = math.pi / 2, left = math.pi, down = -math.pi / 2 }
+local TURN = { left = 0, down = math.pi / 2, right = math.pi, up = -math.pi / 2 }
 
+-- As Blizzard's bag toggle: the art keeps its own 10x16 and turns in place.
 local function PointArrow(tex, way)
     tex:SetAtlas(ARROW_ATLAS)
-    -- turned as Blizzard turns its own bag toggle; the art's rect turns too
-    if way == "up" or way == "down" then
-        tex:SetSize(ARROW_LONG, ARROW_SHORT)
-    else
-        tex:SetSize(ARROW_SHORT, ARROW_LONG)
-    end
+    tex:SetSize(ARROW_SHORT, ARROW_LONG)
     tex:SetRotation(TURN[way] or 0)
 end
 
@@ -424,8 +420,9 @@ local function BagArt(alpha)
 end
 
 -- The keyring's slot frame: Blizzard's is tall and narrow for a horizontal
--- bar and stays so on a vertical one, where the slot lies down; turned there.
-local KEY_FRAME = "UI-HUD-ActionBar-IconFrame-Small"
+-- bar and stays so on a vertical one, where the slot lies down; there it
+-- gets the bag slots' own frame, fitted to the slot.
+local KEY_FRAME = "ui-hud-actionbar-iconframe-bags"
 local keyFrame      -- the game's own: { atlas, w, h, points }
 
 local function KeyFrame(turn)
@@ -439,7 +436,8 @@ local function KeyFrame(turn)
             for i = 1, normal:GetNumPoints() do points[i] = { normal:GetPoint(i) } end
             keyFrame = { normal:GetAtlas(), w, h, points }
         end
-        SetAtlasTurned(normal, KEY_FRAME)
+        normal:SetTexCoord(0, 1, 0, 1)
+        normal:SetAtlas(KEY_FRAME)
         normal:ClearAllPoints()
         normal:SetPoint("CENTER", keys, "CENTER", 0, 0)
         normal:SetSize(keys:GetWidth() + 1, keys:GetHeight() + 1)
@@ -547,6 +545,9 @@ ApplyBags = function()
     PointArrow(bagArrow.art, way)
     PointArrow(bagArrow.glow, way)
     bagArrow:SetFrameLevel(pack:GetFrameLevel() + 5)
+    local buffArrow = BuffFrame and BuffFrame.CollapseAndExpandButton
+    local mine = bar:GetEffectiveScale()
+    if buffArrow and mine > 0 then bagArrow:SetScale(buffArrow:GetEffectiveScale() / mine) end
     bagArrow:ClearAllPoints()
     if grows == "up" then
         bagArrow:SetPoint("BOTTOM", last, "TOP", 0, 2)
