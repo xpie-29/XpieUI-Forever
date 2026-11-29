@@ -169,23 +169,32 @@ local DIV_CENTER = "!UI-HUD-ActionBar-Frame-Divider-ThreeSlice-Center"
 local DIV_W, DIV_EDGE, DIV_IN = 12, 15, 5   -- bar 1's: 12 wide, 15px caps, 5px over the next button
 local SLOT_FRAME, SLOT_DOWN = "UI-HUD-ActionBar-IconFrame", "UI-HUD-ActionBar-IconFrame-Down"
 local SLOT_W, SLOT_H = 46, 45
+-- A vertical bar's border: the art's two ends at their own proportions and
+-- an even slice of its middle stretched between them (stretching all of it
+-- that long bends the rails).
+local CAP = 0.08                 -- each end: this much of the art's length
+local MID0, MID1 = 0.45, 0.55    -- the middle slice
 
 local art = {}       -- [bar] = { frame, border, dividers = { { a, b, center }, ... } }
 local saved = {}     -- [button] = the game's own button art, to put back
 
 local function ArtOn() return XpieUIForeverDB and XpieUIForeverDB.tweaks and XpieUIForeverDB.tweaks.barArt end
 
--- An atlas a quarter turn round: the art's top edge on the region's right.
-local function SetAtlasTurned(tex, atlas)
+-- An atlas a quarter turn round: the art's top edge on the region's right,
+-- its left end at the region's top. u0..u1: the part of the art's length
+-- shown (0..1, default all of it). Returns the atlas info.
+local function SetAtlasTurned(tex, atlas, u0, u1)
     local info = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas)
     local file = info and (info.file or info.filename)
     if not file then
         tex:SetAtlas(atlas)
-        return
+        return nil
     end
     tex:SetTexture(file)
     local l, r, t, b = info.leftTexCoord, info.rightTexCoord, info.topTexCoord, info.bottomTexCoord
-    tex:SetTexCoord(l, b, r, b, l, t, r, t)
+    local a, z = l + (r - l) * (u0 or 0), l + (r - l) * (u1 or 1)
+    tex:SetTexCoord(a, b, z, b, a, t, z, t)
+    return info
 end
 
 local function SetArt(tex, atlas, turned)
@@ -294,6 +303,8 @@ local function LayoutBarArt(bar, on)
         a = { frame = CreateFrame("Frame", nil, bar), dividers = {} }
         a.frame:SetAllPoints(bar)
         a.border = a.frame:CreateTexture(nil, "BACKGROUND")
+        a.capTop = a.frame:CreateTexture(nil, "BACKGROUND")
+        a.capBottom = a.frame:CreateTexture(nil, "BACKGROUND")
         art[bar] = a
     end
     a.frame:SetFrameLevel(bar:GetFrameLevel())
@@ -302,13 +313,36 @@ local function LayoutBarArt(bar, on)
     -- the border: bar 1's offsets round the bar (turned with it)
     local horizontal = bar.isHorizontal ~= false
     a.border:ClearAllPoints()
-    SetArt(a.border, FRAME_ATLAS, not horizontal)
+    a.capTop:ClearAllPoints()
+    a.capBottom:ClearAllPoints()
     if horizontal then
+        a.border:SetAtlas(FRAME_ATLAS)
         a.border:SetPoint("TOPLEFT", bar, "TOPLEFT", -6, 6)
         a.border:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 4, -5)
+        a.capTop:Hide()
+        a.capBottom:Hide()
     else
-        a.border:SetPoint("TOPLEFT", bar, "TOPLEFT", -5, 6)
-        a.border:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 6, -4)
+        -- bar 1's margins turned with the art: its left end (6) on top, its
+        -- right end (4) at the bottom, its bottom edge (5) left, top (6) right
+        local info = SetAtlasTurned(a.capTop, FRAME_ATLAS, 0, CAP)
+        SetAtlasTurned(a.capBottom, FRAME_ATLAS, 1 - CAP, 1)
+        SetAtlasTurned(a.border, FRAME_ATLAS, MID0, MID1)
+        local thick = bar:GetWidth() + 11
+        local cap = thick * 0.5
+        if info and info.width and info.height and info.height > 0 then
+            cap = CAP * info.width * thick / info.height
+        end
+        cap = math.min(cap, (bar:GetHeight() + 10) / 2)   -- a short bar: the two ends meet
+        a.capTop:SetPoint("TOPLEFT", bar, "TOPLEFT", -5, 6)
+        a.capTop:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 6, 6)
+        a.capTop:SetHeight(cap)
+        a.capBottom:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", -5, -4)
+        a.capBottom:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 6, -4)
+        a.capBottom:SetHeight(cap)
+        a.border:SetPoint("TOPLEFT", a.capTop, "BOTTOMLEFT")
+        a.border:SetPoint("BOTTOMRIGHT", a.capBottom, "TOPRIGHT")
+        a.capTop:Show()
+        a.capBottom:Show()
     end
 
     -- the dividers: between each shown button and the one before it, when
