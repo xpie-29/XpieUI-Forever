@@ -91,16 +91,15 @@ win:Hint("A star puts that action on the map as a button of its own.")
 5. Optionally, module windows: e.g. the Zygor guide menu on the kit's frame
    in place of the Dialog border.
 
-## Open questions
+## Decisions (2026-11-29)
 
-- **Modules: tabs or sidebar?** OpenMap has one addon's settings, so tabs
-  suffice. We have a page per module and each has sections. Options: tabs
-  for modules; or keep a narrow sidebar of modules with tabs for each
-  module's sections.
-- **Descriptions.** OpenMap keeps rows short and puts the explanation in the
-  tooltip. Ours show a description under every option. Move them to
-  tooltips, keep a short note line where it matters?
-- **Icons per option.** Every row in OpenMap has an icon. We'd pick one per
-  setting from Blizzard's `Interface\Icons`, or allow rows without one.
-- **Action tiles.** Useful for module shortcuts (e.g. "Open guide menu",
-  "Reset window")? Or leave them out for now.
+- **Modules:** a sidebar of modules (the red Game Menu buttons, kept), and
+  tabs for each module's own sections.
+- **Descriptions:** in the tooltip. With a controller, the focused option's
+  explanation shows beside the window. A short gold note line under a check
+  box where it matters (e.g. a module's status).
+- **Icons:** every option has one, from Blizzard's `Interface\Icons`. Names
+  this client lacks show the question mark and are listed by `/xui icons`.
+- **Action tiles:** later.
+- **Zygor guide menu:** still on the older Dialog-border look; it can move to
+  `Kit.Frame` later.

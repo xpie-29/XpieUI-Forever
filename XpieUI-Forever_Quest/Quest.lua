@@ -144,9 +144,11 @@ end
 function plugin:BuildModuleSettings(page)
     local installed = self:InstalledOthers()
     if #installed == 0 then return false end
+    page:Tab("General")
     page:Header("Quest Module")
     page:Dropdown({
-        label = "Quest Module",
+        label = "Quest Module", icon = "INV_Misc_Book_09",
+        description = "Which addon draws the quest, gossip and book windows. Switching reloads the UI.",
         confirmOnly = true,   -- every pick reloads the UI: no D-pad stepping
         values = function()
             local values = { { key = "xpieui", label = "XpieUI" } }
@@ -169,19 +171,21 @@ end
 
 function plugin:BuildSettings(page)
     if self:OtherAddonLoaded() then return end   -- waiting for the choice
+    page:Tab("General")
     page:Header("Reading")
-    page:Slider({ key = "fontSize", label = "Font Size", min = 80, max = 150, step = 5, format = "%d%%",
+    page:Slider({ key = "fontSize", label = "Font Size", icon = "INV_Misc_Note_01", min = 80, max = 150, step = 5, format = "%d%%",
         description = "Size of the quest text in the quest, gossip and book windows. The windows keep their size; long text scrolls. Quest text in the map and quest log follows." })
-    page:Checkbox({ key = "hideUI", label = "Hide UI While Talking",
+    page:Checkbox({ key = "hideUI", label = "Hide UI While Talking", icon = "Ability_Stealth",
         description = "While a quest, gossip or book window is open, the rest of the interface fades out. It comes back when the window closes, or at once if combat starts." })
 
     page:Header("Camera")
-    page:Checkbox({ key = "camera", label = "Speaker Camera",
+    page:Checkbox({ key = "camera", label = "Speaker Camera", icon = "Ability_Hunter_EagleEye",
         description = "While talking to an NPC, the camera turns to them, moves them to the side away from the window and zooms in a little (never out). It goes back when the window closes, or at once if combat starts. Off while " .. table.concat(CAMERA_ADDONS, " or ") .. " is loaded." })
 
     if self:SpokenAvailable() then
+        page:Tab("Spoken")
         page:Header("Spoken")
-        page:Checkbox({ key = "spoken", label = "Spoken Integration",
+        page:Checkbox({ key = "spoken", label = "Spoken Integration", icon = "UI_Chat",
             description = "Spoken's controls (Play/Stop, Previous, Next and Report) sit at the top of the quest, gossip and book windows, and the words being read are highlighted in the window's own text. Spoken's own player and subtitles stay hidden while a window is open. Off: Spoken works exactly as it does on its own." })
         page:Note("For every other line (zone lore, bosses, books and chatter), choose the XpieUI narrator style in Spoken's settings: those lines then show in XpieUI's small box at the top of the screen, with the words highlighted. Lines a quest, gossip or book window shows stay in that window.")
         local swatches = {
@@ -194,9 +198,9 @@ function plugin:BuildSettings(page)
             { hex = "class", name = "Class Colour", boxText = "class",
               rgb = function() return core.HexToRGB(plugin:ClassColorHex() or "ffffff") end },
         }
-        page:ColorChoice({ key = "spokenLight", label = "Parchment Highlight", swatches = swatches,
+        page:ColorChoice({ key = "spokenLight", label = "Parchment Highlight", icon = "INV_Scroll_03", swatches = swatches,
             description = "The words being read, on Blizzard's parchment pages. Pick a swatch (the last is your class colour) or type a hex colour (rrggbb)." })
-        page:ColorChoice({ key = "spokenDark", label = "Dark Highlight", swatches = swatches,
+        page:ColorChoice({ key = "spokenDark", label = "Dark Highlight", icon = "INV_Misc_StoneTablet_04", swatches = swatches,
             description = "The words being read on dark pages: Quest Text Contrast's dark parchment, stone and metal books, and the small box that carries on a line after its window closes." })
         page:Button("Reset Colours", function()
             plugin.db.spokenLight, plugin.db.spokenDark = plugin.SPOKEN_LIGHT, plugin.SPOKEN_DARK
@@ -205,11 +209,13 @@ function plugin:BuildSettings(page)
         end)
     end
 
+    page:Tab("General")
     page:Header("Keyboard")
-    page:Checkbox({ key = "keyboard", label = "Keyboard Controls",
+    page:Checkbox({ key = "keyboard", label = "Keyboard Controls", icon = "INV_Misc_Key_13",
         description = "Keyboard & mouse only (off while the controller UI is on): W/S or arrows move the highlight, A/D move across rewards or turn book pages, Space picks or accepts, 1-9 pick directly, Esc closes. Adds number badges and Space/Esc hints." })
     page:Note("While a window is open, tooltips appear at the mouse instead of the screen corner (keyboard & mouse).")
 
+    page:Tab("Position")
     page:Header("Window Position")
     page:Note("The quest, gossip and book windows share one position. Drag any of them by its title bar, or use Move Windows (works with a controller: D-pad moves, A saves, B cancels).")
     page:Button("Move Windows", function() plugin:StartMoveMode() end)

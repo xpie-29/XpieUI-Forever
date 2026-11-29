@@ -1214,9 +1214,11 @@ function plugin:GetStatus()
 end
 
 function plugin:BuildSettings(page)
+    page:Tab("Look")
     page:Header("Style")
     page:Dropdown({
-        key = "style", label = "Style",
+        key = "style", label = "Style", icon = "INV_Shirt_GuildTabard_01",
+        description = "XpieUI: the native look below. Original: the addon's own look.",
         values = function()
             return {
                 { key = "xpieui",   label = "XpieUI" },
@@ -1226,13 +1228,14 @@ function plugin:BuildSettings(page)
     })
     page:Note("XpieUI: RestedXP's guide window in Blizzard's native style: native panel, section headers, a tooltip-style step list and a Zygor-style scrollbar. Original: RestedXP's own look. Only RestedXP's standard window is styled; its V2 (beta) window keeps its own look.")
 
-    page:Checkbox({ key = "goldArrow", label = "Gold Waypoint Arrow", description = "Draw RestedXP's waypoint arrow as the XpieUI gold arrowhead (the same one as the Zygor module), with its text in Blizzard's font. Off keeps RestedXP's arrow." })
+    page:Checkbox({ key = "goldArrow", label = "Gold Waypoint Arrow", icon = "Ability_Marksmanship", description = "Draw RestedXP's waypoint arrow as the XpieUI gold arrowhead (the same one as the Zygor module), with its text in Blizzard's font. Off keeps RestedXP's arrow." })
 
     page:Header("Step List")
-    page:Slider({ key = "listOpacity", label = "List Background", description = "How solid the step list's tooltip-style box is.", min = 0, max = 100, step = 5, format = "%d%%" })
-    page:Slider({ key = "listBorder", label = "List Border", description = "How visible the step list box's tooltip border is. Also used by the Active Targets and Active Items windows.", min = 0, max = 100, step = 5, format = "%d%%" })
-    page:Slider({ key = "stepAlpha", label = "Step Box Opacity", description = "Tint behind the current step's text and each row of the step list, in Zygor's step colour.", min = 0, max = 100, step = 5, format = "%d%%" })
+    page:Slider({ key = "listOpacity", label = "List Background", icon = "INV_Fabric_Linen_01", description = "How solid the step list's tooltip-style box is.", min = 0, max = 100, step = 5, format = "%d%%" })
+    page:Slider({ key = "listBorder", label = "List Border", icon = "INV_Shield_06", description = "How visible the step list box's tooltip border is. Also used by the Active Targets and Active Items windows.", min = 0, max = 100, step = 5, format = "%d%%" })
+    page:Slider({ key = "stepAlpha", label = "Step Box Opacity", icon = "INV_Misc_Note_02", description = "Tint behind the current step's text and each row of the step list, in Zygor's step colour.", min = 0, max = 100, step = 5, format = "%d%%" })
 
+    page:Tab("Panel")
     page:PanelStyle(function() return plugin.db.panel end, PANEL_DEFAULTS)
 end
 

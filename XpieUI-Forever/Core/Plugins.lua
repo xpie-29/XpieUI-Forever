@@ -223,6 +223,7 @@ function addon:GetModules()
                 name = name,
                 title = title,
                 notes = plugin and plugin.description or notes,
+                icon = C_AddOns.GetAddOnMetadata(name, "IconTexture"),
                 plugin = plugin,
             }
         end

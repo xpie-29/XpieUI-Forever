@@ -1,31 +1,51 @@
 -- Widgets.lua  (XpieUI-Forever)
--- Settings controls in the native HUD Edit Mode style, shared by the shell and
--- its plugins. Ported from XpieHUD_Core/Settings.lua (page kit part).
+-- Settings pages built from the settings kit (Kit.lua, docs/settings-kit.md),
+-- shared by the shell and its modules:
 --
 --   local page = XpieUI:NewSettingsPage(bind)
---   page:Header("Zygor Guides")
---   page:Note("...")
---   page:Checkbox({ key = "strip", label = "...", description = "..." })
---   page:CheckGrid("Fade while talking:", { { key = ..., label = ... }, ... })
---   page:Slider({ key = ..., label = ..., description = ..., min, max, step, format })
---   page:Dropdown({ key = ..., label = ..., values = function() return { { key, label }, ... } end })
---   page:TextInput({ key = ..., label = ..., description = ..., maxLetters })
---   page:PanelStyle(function() return plugin.db.panel end)   -- look / opacity / header / title / border / padding
---   page:Button("Reset", onClick)
+--   page:Title("Zygor Guides")              -- fixed above the tabs
+--   page:Status(function() return "Active" end)
+--   page:Tab("Look")                         -- optional; one tab = no tab row
+--   page:Header("Step List")                 -- a section: gold heading + bronze rule
+--   page:Checkbox({ key, label, icon, description, note })
+--   page:Slider({ key, label, icon, description, min, max, step, format })
+--   page:Dropdown({ key, label, icon, description, values = function() return { { key, label }, ... } end })
+--   page:TextInput({ key, label, icon, description, maxLetters })
+--   page:ColorChoice({ key, label, icon, description, swatches })
+--   page:Note(text)  page:Button(text, onClick)  page:Space(px)
+--   page:PanelStyle(function() return plugin.db.panel end)
+--   page:Finish()
+--
+-- icon: a name from Interface\Icons (e.g. "INV_Misc_Note_01").
+-- description: the explanation, shown in the row's tooltip (and next to the
+--   controller's arrow). note: an optional short gold line under a check
+--   box's label (a string, or a function read on each refresh).
+-- Sections flow into two columns, split as evenly as they go (a tab can ask
+-- for one: page:Tab(name, { columns = 1 })). Layout runs again after every
+-- refresh, so text set by a refresher gets its room.
 --
 -- bind = { get = function(key) end, set = function(key, value) end } connects
--- the controls to the shell's XpieUIForeverDB or a plugin's plugin.db.
+-- the controls to the shell's XpieUIForeverDB or a plugin's plugin.db; a
+-- control with opt.get / opt.set uses those instead.
 --
--- Gamepad: each control registers a focus stop (AddFocus). The settings
--- window moves the native gold arrow between them with the D-pad and calls
--- activate(button) with PAD1, PADDLEFT or PADDRIGHT. Blizzard's own gamepad
--- navigation can't be used: addon windows that join it make Blizzard's
--- binding cleanup call protected functions and get blamed for it.
+-- Gamepad: each control registers a focus stop (AddFocus), in the order the
+-- columns are read (left column, then right). The settings window moves the
+-- native gold arrow between them and calls activate(button) with PAD1,
+-- PADDLEFT or PADDRIGHT. With more than one tab, the tab row is the first
+-- stop: left/right switch tabs. Blizzard's own gamepad navigation can't be
+-- used: addon windows that join it make Blizzard's binding cleanup call
+-- protected functions and get blamed for it.
 
 local _, addon = ...
+local Kit = addon.Kit
 
-local CONTENT_WIDTH = 600
-local TEXT_WIDTH = 540
+local COL_GAP = 20          -- between the two columns
+local ROW_GAP = 4
+local HEAD_H = 22           -- a section heading's row
+local HEAD_SPACE = 10       -- above a heading that isn't a column's first
+local LABEL_LINE = 20       -- icon + label line above a slider / dropdown / box
+local DEFAULT_WIDTH = 600
+local TAB_ROW = 32
 
 -- ---------------------------------------------------------------------------
 -- Page
@@ -33,26 +53,34 @@ local TEXT_WIDTH = 540
 local PageMixin = {}
 local pages = {}
 
-function addon:NewSettingsPage(bind)
-    local page = Mixin({ bind = bind, refreshers = {}, focusables = {}, editBoxes = {}, y = -10 }, PageMixin)
+local function NewTab(page, name, opts)
+    local content = CreateFrame("Frame", nil, page.scroll)
+    content:SetSize(DEFAULT_WIDTH, 1)
+    content:Hide()
+    local tab = { name = name, content = content, sections = {}, columns = opts and opts.columns or 2,
+                  focusables = {} }
+    page.tabs[#page.tabs + 1] = tab
+    tab.index = #page.tabs
+    page.tab, page.content, page.section = tab, content, nil
+    return tab
+end
 
-    -- Hosted by the settings window; a scroll frame fills it.
+function addon:NewSettingsPage(bind)
+    local page = Mixin({ bind = bind, refreshers = {}, editBoxes = {}, tabs = {}, shown = 1 }, PageMixin)
+
+    -- Hosted by the settings window; the body under the title and tabs scrolls.
     page.frame = CreateFrame("Frame")
-    local sf = CreateFrame("ScrollFrame", nil, page.frame, "UIPanelScrollFrameTemplate")
-    -- The scroll bar (16px, 6px right of the scroll frame, arrows inside its
-    -- height) sits fully inside the inner frame's border, and only shows when
-    -- the page is taller than the window.
-    sf:SetPoint("TOPLEFT", page.frame, "TOPLEFT", 4, -14)
-    sf:SetPoint("BOTTOMRIGHT", page.frame, "BOTTOMRIGHT", -40, 14)
-    sf.scrollBarHideable = true
-    if sf.ScrollBar then sf.ScrollBar:Hide() end
-    page.content = CreateFrame("Frame", nil, sf)
-    page.content:SetSize(CONTENT_WIDTH, 1)
-    sf:SetScrollChild(page.content)
+    local sf = CreateFrame("ScrollFrame", nil, page.frame)
     page.scroll = sf
-    page.frame:SetScript("OnSizeChanged", function(_, w)
-        page.content:SetWidth(math.max(CONTENT_WIDTH, w - 50))
-    end)
+    page.bar = Kit.ScrollBar(sf, page.frame)
+    page.bar:SetPoint("TOPLEFT", sf, "TOPRIGHT", 4, -2)
+    page.bar:SetPoint("BOTTOMLEFT", sf, "BOTTOMRIGHT", 4, 2)
+    page.tabRule = Kit.Rule(page.frame)
+    page.tabRule:Hide()
+    NewTab(page, nil)
+    page.focusables = page.tabs[1].focusables
+
+    page.frame:SetScript("OnSizeChanged", function() page:LayoutFrame(); page:Layout() end)
     page.frame:SetScript("OnShow", function() page:Refresh() end)
 
     pages[#pages + 1] = page
@@ -66,62 +94,92 @@ local function Text(parent, font, width)
     return fs
 end
 
+-- Title (and an optional line under it), fixed above the tabs.
 function PageMixin:Title(text, subtitle)
-    local title = Text(self.content, "GameFontHighlightLarge")
-    title:SetPoint("TOPLEFT", 16, self.y)
-    title:SetText(text)
-    self.y = self.y - 30
+    self.title = self.title or Text(self.frame, "GameFontNormalLarge")
+    self.title:SetText(text)
     if subtitle then
-        local sub = Text(self.content, "GameFontHighlight", TEXT_WIDTH)
-        sub:SetPoint("TOPLEFT", 16, self.y)
-        sub:SetText(subtitle)
-        self.y = self.y - math.max(20, math.ceil(sub:GetStringHeight() or 0)) - 14
+        self.subtitle = self.subtitle or Text(self.frame, "GameFontHighlightSmall")
+        self.subtitle:SetText(subtitle)
     end
 end
 
--- Gold section header, like Edit Mode's "Frames" / "Combat" / "Misc".
-function PageMixin:Header(text)
-    self.y = self.y - 6
-    local header = Text(self.content, "GameFontNormalLarge")
-    header:SetPoint("TOPLEFT", 16, self.y)
-    header:SetText(text)
-    self.y = self.y - 32
-    return header
-end
-
-function PageMixin:Note(text)
-    local note = Text(self.content, "GameFontHighlightSmall", TEXT_WIDTH)
-    note:SetPoint("TOPLEFT", 20, self.y)
-    note:SetText(text)
-    -- Room for however many lines the text wraps to, plus a gap.
-    self.y = self.y - math.max(24, math.ceil(note:GetStringHeight() or 0) + 12)
-    return note
-end
-
--- Grey text next to the last header, refreshed on show (e.g. "(not loaded)").
+-- Grey text after the title, refreshed on show (e.g. "Status: Active").
 function PageMixin:Status(getText)
-    local status = Text(self.content, "GameFontDisableSmall")
-    status:SetPoint("TOPLEFT", 180, self.y + 28)
-    self.refreshers[#self.refreshers + 1] = function() status:SetText(getText() or "") end
+    self.status = self.status or Text(self.frame, "GameFontHighlightSmall")
+    self.refreshers[#self.refreshers + 1] = function() self.status:SetText(getText() or "") end
+    return self.status
 end
 
--- Edit Mode check box: 32px box with Blizzard's gold tick, white label.
-local function NewCheckButton(parent, labelText, labelWidth)
-    local check = CreateFrame("CheckButton", nil, parent)
-    check:SetSize(32, 32)
-    check:SetNormalTexture("Interface\\Buttons\\UI-CheckBox-Up")
-    check:SetPushedTexture("Interface\\Buttons\\UI-CheckBox-Down")
-    check:SetHighlightTexture("Interface\\Buttons\\UI-CheckBox-Highlight", "ADD")
-    check:SetCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check")
-    check:SetDisabledCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check-Disabled")
-    local label = Text(check, "GameFontHighlightMedium", labelWidth)
-    label:SetPoint("LEFT", check, "RIGHT", 5, 0)
+-- A tab: everything after it goes on it. The page's first Tab names the tab
+-- the page started with.
+function PageMixin:Tab(name, opts)
+    for _, tab in ipairs(self.tabs) do      -- back to a tab the page already has
+        if tab.name == name then
+            self.tab, self.content, self.section, self.row = tab, tab.content, nil, nil
+            return
+        end
+    end
+    local first = self.tabs[1]
+    if #self.tabs == 1 and not first.name and #first.sections == 0 then
+        first.name = name
+        first.columns = opts and opts.columns or 2
+        self.tab, self.content, self.section = first, first.content, nil
+        return
+    end
+    NewTab(self, name, opts)
+end
+
+-- A section in the current tab: a gold heading with a bronze rule.
+function PageMixin:Header(text)
+    local section = { head = Kit.SectionHead(self.content, text), rows = {} }
+    local sections = self.tab.sections
+    sections[#sections + 1] = section
+    self.section = section
+    return section.head.text
+end
+
+-- ---------------------------------------------------------------------------
+-- Rows: each control is a row in the current section, laid out later at the
+-- column's width. Layout(width) sizes its parts and returns its height.
+-- ---------------------------------------------------------------------------
+local function NewRow(page, layout, tip)
+    if not page.section then
+        page.section = { rows = {} }
+        local sections = page.tab.sections
+        sections[#sections + 1] = page.section
+    end
+    local row = { frame = CreateFrame("Frame", nil, page.content), Layout = layout, focus = {}, tip = tip }
+    local rows = page.section.rows
+    rows[#rows + 1] = row
+    page.row = row
+    return row
+end
+
+local function TipOf(opt)
+    local text = opt.description or opt.tip
+    if text == "" then text = nil end
+    return { title = opt.label, text = text }
+end
+
+local function HookTip(region, row)
+    if not (region and row.tip) then return end
+    region:HookScript("OnEnter", function(self) Kit.Tip(self, "ANCHOR_RIGHT", row.tip.title, row.tip.text) end)
+    region:HookScript("OnLeave", function(self) Kit.HideTip(self) end)
+end
+
+-- Icon and white label on a row's first line.
+local function LabelLine(row, opt)
+    local icon = Kit.FramedIcon(row.frame, 16)
+    icon:SetPoint("TOPLEFT", 4, -2)
+    Kit.SetIcon(icon, opt.icon)
+    local label = Text(row.frame, "GameFontHighlight")
+    label:SetPoint("LEFT", icon, "RIGHT", 6, 0)
     label:SetWordWrap(false)
-    label:SetText(labelText)
-    check.Label = label
-    -- Clicking the label toggles too, like Blizzard's rows.
-    check:SetHitRectInsets(0, -math.min(labelWidth or 200, math.ceil(label:GetStringWidth() or 0) + 8), 0, 0)
-    return check
+    label:SetText(opt.label or "")
+    row.frame:EnableMouse(true)
+    HookTip(row.frame, row)
+    return icon, label
 end
 
 local function PlayCheckSound(checked)
@@ -130,66 +188,68 @@ local function PlayCheckSound(checked)
     end
 end
 
+-- Check box, icon, label (wraps), an optional gold note under it. The whole
+-- line clicks the box and lights up under the mouse.
 function PageMixin:Checkbox(opt)
     local page = self
-    local check = NewCheckButton(self.content, opt.label, 300)
-    check:SetPoint("TOPLEFT", 20, self.y)
-
-    local height = 34
-    if opt.description and opt.description ~= "" then
-        local description = Text(self.content, "GameFontHighlightSmall", TEXT_WIDTH - 40)
-        description:SetPoint("TOPLEFT", check.Label, "BOTTOMLEFT", 0, -1)
-        description:SetText(opt.description)
-        height = height + math.ceil(description:GetStringHeight() or 0) + 2
-    end
+    local row
+    row = NewRow(self, function(_, width)
+        row.label:SetWidth(math.max(60, width - 52))
+        row.note:SetWidth(math.max(60, width - 52))
+        local note = type(opt.note) == "function" and opt.note() or opt.note
+        row.note:SetText(note or "")
+        row.note:SetShown(note ~= nil and note ~= "")
+        local lineH = math.max(22, math.ceil(row.label:GetStringHeight() or 0) + 5)
+        local noteH = row.note:IsShown() and math.ceil(row.note:GetStringHeight() or 0) + 2 or 0
+        row.hit:SetSize(math.max(20, width - 24), lineH + noteH)
+        return lineH + noteH
+    end, TipOf(opt))
+    local f = row.frame
+    local check = Kit.CheckBox(f)
+    check:SetPoint("TOPLEFT", 0, -1)
+    local icon = Kit.FramedIcon(f, 16)
+    icon:SetPoint("LEFT", check, "RIGHT", 4, 0)
+    Kit.SetIcon(icon, opt.icon)
+    row.label = Text(f, "GameFontHighlight")
+    row.label:SetPoint("TOPLEFT", icon, "TOPRIGHT", 6, 2)
+    row.label:SetText(opt.label or "")
+    row.note = Text(f, "GameFontNormalSmall")
+    row.note:SetPoint("TOPLEFT", row.label, "BOTTOMLEFT", 0, -1)
+    row.hit = CreateFrame("Button", nil, f)
+    row.hit:SetPoint("TOPLEFT", check, "TOPRIGHT", 2, 1)
+    row.hit:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    row.hit:SetScript("OnClick", function() check:Click() end)
+    HookTip(row.hit, row)
+    HookTip(check, row)
+    check.Label = row.label
 
     check:SetScript("OnClick", function(btn)
         PlayCheckSound(btn:GetChecked())
         page:SetValue(opt, btn:GetChecked())
     end)
-    self.refreshers[#self.refreshers + 1] = function() check:SetChecked(page:GetValue(opt)) end
+    self.refreshers[#self.refreshers + 1] = function() check:SetChecked(page:GetValue(opt) and true or false) end
     self:AddFocus(check, function() check:Click() end)
-    self.y = self.y - height - 6
     return check
 end
 
--- Two-column grid of label-only check boxes (Edit Mode's option grid).
+-- A list of check boxes (kept for older pages; the columns do the grid now).
 function PageMixin:CheckGrid(label, opts)
-    local page = self
-    if label and label ~= "" then
-        local caption = Text(self.content, "GameFontNormal")
-        caption:SetPoint("TOPLEFT", 22, self.y)
-        caption:SetText(label)
-        self.y = self.y - 22
-    end
-    for index, opt in ipairs(opts) do
-        local column = (index - 1) % 2
-        local check = NewCheckButton(self.content, opt.label, 190)
-        check:SetPoint("TOPLEFT", 20 + column * 260, self.y)
-        check:SetScript("OnClick", function(btn)
-            PlayCheckSound(btn:GetChecked())
-            page:SetValue(opt, btn:GetChecked())
-        end)
-        self.refreshers[#self.refreshers + 1] = function() check:SetChecked(page:GetValue(opt)) end
-        self:AddFocus(check, function() check:Click() end)
-        if column == 1 or index == #opts then
-            self.y = self.y - 36
-        end
-    end
-    self.y = self.y - 6
+    if label and label ~= "" then self:Header((label:gsub(":%s*$", ""))) end
+    for _, opt in ipairs(opts) do self:Checkbox(opt) end
 end
 
--- White label on the left, Blizzard's minimal slider (‹ diamond ›) and its
+-- Icon and label, then Blizzard's minimal slider with steppers and its
 -- value on the right. D-pad left/right step it.
 function PageMixin:Slider(cfg)
     local page = self
-    local label = Text(self.content, "GameFontHighlightMedium", 190)
-    label:SetPoint("TOPLEFT", 22, self.y - 8)
-    label:SetText(cfg.label)
+    local row = NewRow(self, function() return LABEL_LINE + 30 end, TipOf(cfg))
+    local _, label = LabelLine(row, cfg)
 
-    local slider = CreateFrame("Frame", nil, self.content, "MinimalSliderWithSteppersTemplate")
-    slider:SetSize(260, 32)
-    slider:SetPoint("TOPLEFT", 220, self.y)
+    local slider = CreateFrame("Frame", nil, row.frame, "MinimalSliderWithSteppersTemplate")
+    slider:SetPoint("TOPLEFT", 0, -LABEL_LINE)
+    slider:SetPoint("TOPRIGHT", -44, -LABEL_LINE)
+    slider:SetHeight(28)
+    if slider.Slider and slider.Slider.SetObeyStepOnDrag then slider.Slider:SetObeyStepOnDrag(true) end
     local Label = MinimalSliderWithSteppersMixin.Label
     local formatters = {
         [Label.Right] = CreateMinimalSliderFormatter(Label.Right, function(value)
@@ -204,36 +264,46 @@ function PageMixin:Slider(cfg)
             page:SetValue(cfg, value)
         end
     end, slider)
+    HookTip(slider.Slider, row)
 
-    -- Gamepad: one stop on the label; left/right (and A) step the slider.
     self:AddFocus(label, function(button)
         slider:OnStepperClicked(button ~= "PADDLEFT")
     end, true)
-
-    local height = 34
-    if cfg.description and cfg.description ~= "" then
-        local description = Text(self.content, "GameFontHighlightSmall", TEXT_WIDTH - 20)
-        description:SetPoint("TOPLEFT", 22, self.y - 34)
-        description:SetText(cfg.description)
-        height = height + math.ceil(description:GetStringHeight() or 0) + 4
-    end
-
     self.refreshers[#self.refreshers + 1] = function()
         slider:SetValue(page:GetValue(cfg) or cfg.min)
     end
-    self.y = self.y - height - 8
     return slider
 end
 
+-- A red button (an action, not a setting: no icon). Returns the button.
 function PageMixin:Button(text, onClick)
-    local button = CreateFrame("Button", nil, self.content, "UIPanelButtonTemplate")
-    button:SetPoint("TOPLEFT", 20, self.y)
-    button:SetSize(220, 28)
+    local row = NewRow(self, function() return 28 end)
+    local button = CreateFrame("Button", nil, row.frame, "UIPanelButtonTemplate")
+    button:SetPoint("TOPLEFT", 2, -2)
     button:SetText(text)
+    button:SetSize(math.max(120, (button:GetTextWidth() or 80) + 40), 22)
     button:SetScript("OnClick", onClick)
     self:AddFocus(button, function() if button:IsEnabled() then button:Click() end end)
-    self.y = self.y - 38
     return button
+end
+
+-- A small paragraph. Returns its font string (a refresher may set its text).
+function PageMixin:Note(text)
+    local row
+    row = NewRow(self, function(_, width)
+        row.text:SetWidth(math.max(60, width - 6))
+        local h = math.ceil(row.text:GetStringHeight() or 0)
+        return (row.text:GetText() or "") == "" and 0 or h + 6
+    end)
+    row.text = Text(row.frame, "GameFontHighlightSmall")
+    row.text:SetPoint("TOPLEFT", 2, 0)
+    row.text:SetTextColor(0.85, 0.85, 0.85)
+    row.text:SetText(text or "")
+    return row.text
+end
+
+function PageMixin:Space(px)
+    NewRow(self, function() return px or 10 end)
 end
 
 -- A control reads/writes through opt.get/opt.set when given (nested settings
@@ -257,18 +327,14 @@ end
 local ARROW = "common-dropdown-a-button"
 local ARROW_STATES = { "", "-disabled", "-pressedhover", "-hover", "-pressed", "-open" }
 
-local function AtlasExists(name)
-    return C_Texture.GetAtlasInfo(name) ~= nil
-end
-
 -- If a patch renames the dropdown art, draw a plain dark box with the chat
 -- frame's expand arrow instead of an invisible control.
 local dropdownArtOK
 local function DropdownArtExists()
     if dropdownArtOK == nil then
-        dropdownArtOK = AtlasExists("common-dropdown-textholder")
+        dropdownArtOK = Kit.HasAtlas("common-dropdown-textholder")
         for _, state in ipairs(ARROW_STATES) do
-            dropdownArtOK = dropdownArtOK and AtlasExists(ARROW .. state)
+            dropdownArtOK = dropdownArtOK and Kit.HasAtlas(ARROW .. state)
         end
     end
     return dropdownArtOK
@@ -327,19 +393,23 @@ local function NewDropdownButton(parent, width)
     return button
 end
 
--- White label + dropdown. opt.values() returns { { key = ..., label = ... }, ... }.
+-- Icon and label, the dropdown under them. opt.values() returns
+-- { { key = ..., label = ... }, ... }.
 -- Click or A opens the choice list (up/down, A picks, B cancels); D-pad
 -- left/right step through the choices without opening it, unless
 -- opt.confirmOnly is set (a choice with side effects, such as a reload):
 -- then only click or A opens the list, and D-pad left goes back as usual.
 function PageMixin:Dropdown(opt)
     local page = self
-    local label = Text(self.content, "GameFontHighlightMedium", 190)
-    label:SetPoint("TOPLEFT", 22, self.y - 8)
-    label:SetText(opt.label)
-
-    local dropdown = NewDropdownButton(self.content, opt.width or 220)
-    dropdown:SetPoint("TOPLEFT", 236, self.y - 2)
+    local dropdown
+    local row = NewRow(self, function(_, width)
+        dropdown:SetWidth(math.max(100, math.min(width - 24, opt.width or 240)))
+        return LABEL_LINE + 36
+    end, TipOf(opt))
+    local _, label = LabelLine(row, opt)
+    dropdown = NewDropdownButton(row.frame, opt.width or 240)
+    dropdown:SetPoint("TOPLEFT", 12, -LABEL_LINE - 8)
+    HookTip(dropdown, row)
 
     local function Pick(key)
         if page:GetValue(opt) ~= key then page:SetValue(opt, key) end
@@ -373,20 +443,22 @@ function PageMixin:Dropdown(opt)
         end
         dropdown.Text:SetText(text)
     end
-    self.y = self.y - 42
     return dropdown
 end
 
--- White label + single-line text box. Enter or clicking away saves; Esc cancels.
+-- Icon and label, a one-line text box under them. Enter or clicking away
+-- saves; Esc cancels.
 function PageMixin:TextInput(opt)
     local page = self
-    local label = Text(self.content, "GameFontHighlightMedium", 190)
-    label:SetPoint("TOPLEFT", 22, self.y - 8)
-    label:SetText(opt.label)
-
-    local box = CreateFrame("EditBox", nil, self.content, "InputBoxTemplate")
-    box:SetPoint("TOPLEFT", 242, self.y - 4)
-    box:SetSize(opt.width or 214, 24)
+    local box
+    local row = NewRow(self, function(_, width)
+        box:SetWidth(math.max(80, math.min(width - 24, opt.width or 220)))
+        return LABEL_LINE + 30
+    end, TipOf(opt))
+    local _, label = LabelLine(row, opt)
+    box = CreateFrame("EditBox", nil, row.frame, "InputBoxTemplate")
+    box:SetPoint("TOPLEFT", 12, -LABEL_LINE - 2)
+    box:SetSize(opt.width or 220, 24)
     box:SetAutoFocus(false)
     box:SetMaxLetters(opt.maxLetters or 40)
     local function Commit(eb)
@@ -399,14 +471,7 @@ function PageMixin:TextInput(opt)
         eb:SetText(page:GetValue(opt) or "")
         eb:ClearFocus()
     end)
-
-    local height = 34
-    if opt.description then
-        local description = Text(self.content, "GameFontHighlightSmall", TEXT_WIDTH - 20)
-        description:SetPoint("TOPLEFT", 22, self.y - 34)
-        description:SetText(opt.description)
-        height = height + math.ceil(description:GetStringHeight() or 0) + 4
-    end
+    HookTip(box, row)
     self.refreshers[#self.refreshers + 1] = function()
         if not box:HasFocus() then box:SetText(page:GetValue(opt) or "") end
     end
@@ -417,17 +482,15 @@ function PageMixin:TextInput(opt)
         if button ~= "PAD1" then return end
         if box:HasFocus() then box:ClearFocus() else box:SetFocus() end
     end)
-    self.y = self.y - height - 8
     return box
 end
 
--- White label, a row of colour swatches and a hex box ("rrggbb"). The value
--- is the hex string. opt.swatches = { { hex = "9c1a1a", name = "Spoken Red" }, ... };
--- a swatch whose value isn't a colour ("class") gives rgb = function() end
--- for its fill and boxText for the hex box.
+-- Icon and label, then a row of colour swatches and a hex box ("rrggbb").
+-- The value is the hex string. opt.swatches = { { hex = "9c1a1a", name =
+-- "Spoken Red" }, ... }; a swatch whose value isn't a colour ("class") gives
+-- rgb = function() end for its fill and boxText for the hex box.
 -- Gamepad: D-pad left/right step through the swatches, A toggles the hex box.
-local SWATCH, SWATCH_GAP = 22, 6
-local GOLD = { 1, 0.82, 0 }
+local SWATCH, SWATCH_GAP = 20, 5
 
 local function HexToRGB(hex)
     hex = type(hex) == "string" and hex:match("^#?(%x%x%x%x%x%x)$")
@@ -438,15 +501,14 @@ addon.HexToRGB = HexToRGB
 
 function PageMixin:ColorChoice(opt)
     local page = self
-    local label = Text(self.content, "GameFontHighlightMedium", 190)
-    label:SetPoint("TOPLEFT", 22, self.y - 8)
-    label:SetText(opt.label)
+    local row = NewRow(self, function() return LABEL_LINE + 30 end, TipOf(opt))
+    local _, label = LabelLine(row, opt)
 
     local swatches = {}
     for index, entry in ipairs(opt.swatches) do
-        local button = CreateFrame("Button", nil, self.content)
+        local button = CreateFrame("Button", nil, row.frame)
         button:SetSize(SWATCH, SWATCH)
-        button:SetPoint("TOPLEFT", 220 + (index - 1) * (SWATCH + SWATCH_GAP), self.y - 5)
+        button:SetPoint("TOPLEFT", 6 + (index - 1) * (SWATCH + SWATCH_GAP), -LABEL_LINE - 4)
         button.border = button:CreateTexture(nil, "BACKGROUND")
         button.border:SetAllPoints()
         button.fill = button:CreateTexture(nil, "ARTWORK")
@@ -463,19 +525,15 @@ function PageMixin:ColorChoice(opt)
             page:SetValue(opt, entry.hex)
             page:Refresh()
         end)
-        button:SetScript("OnEnter", function(b)
-            GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
-            GameTooltip:SetText(entry.name)
-            GameTooltip:Show()
-        end)
-        button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        button:SetScript("OnEnter", function(b) Kit.Tip(b, "ANCHOR_RIGHT", entry.name) end)
+        button:SetScript("OnLeave", function(b) Kit.HideTip(b) end)
         button.hex, button.boxText = entry.hex, entry.boxText
         swatches[index] = button
     end
 
-    local box = CreateFrame("EditBox", nil, self.content, "InputBoxTemplate")
-    box:SetPoint("TOPLEFT", 220 + #swatches * (SWATCH + SWATCH_GAP) + 12, self.y - 4)
-    box:SetSize(70, 24)
+    local box = CreateFrame("EditBox", nil, row.frame, "InputBoxTemplate")
+    box:SetPoint("TOPLEFT", 6 + #swatches * (SWATCH + SWATCH_GAP) + 10, -LABEL_LINE - 2)
+    box:SetSize(66, 24)
     box:SetAutoFocus(false)
     box:SetMaxLetters(7)
     local function Commit(eb)
@@ -506,6 +564,7 @@ function PageMixin:ColorChoice(opt)
         eb:SetText(BoxText(page:GetValue(opt)))
         eb:ClearFocus()
     end)
+    HookTip(box, row)
     self.editBoxes[#self.editBoxes + 1] = box
 
     self:AddFocus(label, function(button)
@@ -522,26 +581,17 @@ function PageMixin:ColorChoice(opt)
         swatches[(current - 1 + step) % #swatches + 1]:Click()
     end, true)
 
-    local height = 34
-    if opt.description and opt.description ~= "" then
-        local description = Text(self.content, "GameFontHighlightSmall", TEXT_WIDTH - 20)
-        description:SetPoint("TOPLEFT", 22, self.y - 34)
-        description:SetText(opt.description)
-        height = height + math.ceil(description:GetStringHeight() or 0) + 4
-    end
-
     self.refreshers[#self.refreshers + 1] = function()
         local value = page:GetValue(opt)
         for _, swatch in ipairs(swatches) do
             if swatch.hex == value then
-                swatch.border:SetColorTexture(GOLD[1], GOLD[2], GOLD[3])
+                swatch.border:SetColorTexture(Kit.LIT[1], Kit.LIT[2], Kit.LIT[3])
             else
                 swatch.border:SetColorTexture(0, 0, 0, 0.8)
             end
         end
         if not box:HasFocus() then box:SetText(BoxText(value)) end
     end
-    self.y = self.y - height - 8
 end
 
 -- Background panel controls for a style table from XpieUI.PANEL_DEFAULTS.
@@ -560,12 +610,15 @@ function PageMixin:PanelStyle(getStyle, defaults)
     end
 
     self:Header("Background Panel")
-    self:Dropdown(field("look", { label = "Look", values = function() return addon.PANEL_LOOKS end }))
-    self:Slider(field("opacity", { label = "Background Opacity", description = "How solid the panel's background is (like Edit Mode's Background Opacity). The header bar stays solid.", min = 0, max = 100, step = 5, format = "%d%%" }))
-    self:Checkbox(field("header", { label = "Show Header Bar", description = "Quest Tracker look: the gold objective header bar above the window." }))
-    self:TextInput(field("title", { label = "Header Title", description = "Text on the header bar. Leave empty for no title.", maxLetters = 40 }))
-    self:Checkbox(field("border", { label = "Show Border", description = "Tooltip look: Blizzard's tooltip border around the panel." }))
-    self:Slider(field("padding", { label = "Padding", description = "Space between the window and the panel's edges. Negative values pull the panel inside the window.", min = -10, max = 30, step = 1, format = "%d" }))
+    self:Dropdown(field("look", { label = "Look", icon = "INV_BannerPVP_02",
+        description = "Quest Tracker: the Objective Tracker's background with its gold header bar. Tooltip: Blizzard's dark tooltip box.",
+        values = function() return addon.PANEL_LOOKS end }))
+    self:Slider(field("opacity", { label = "Background Opacity", icon = "Spell_Shadow_Twilight", description = "How solid the panel's background is (like Edit Mode's Background Opacity). The header bar stays solid.", min = 0, max = 100, step = 5, format = "%d%%" }))
+    self:Slider(field("padding", { label = "Padding", icon = "INV_Misc_Bag_10", description = "Space between the window and the panel's edges. Negative values pull the panel inside the window.", min = -10, max = 30, step = 1, format = "%d" }))
+    self:Header("Header and Border")
+    self:Checkbox(field("header", { label = "Show Header Bar", icon = "INV_Letter_09", description = "Quest Tracker look: the gold objective header bar above the window." }))
+    self:TextInput(field("title", { label = "Header Title", icon = "INV_Misc_Note_05", description = "Text on the header bar. Leave empty for no title.", maxLetters = 40 }))
+    self:Checkbox(field("border", { label = "Show Border", icon = "INV_Shield_06", description = "Tooltip look: Blizzard's tooltip border around the panel." }))
     self:Button("Reset Panel", function()
         local style = getStyle()
         wipe(style)
@@ -575,13 +628,180 @@ function PageMixin:PanelStyle(getStyle, defaults)
 end
 
 -- ---------------------------------------------------------------------------
+-- Layout
+-- ---------------------------------------------------------------------------
+-- The title, tab row and scrolling body inside the page's frame.
+function PageMixin:LayoutFrame()
+    local width = self.frame:GetWidth() or 0
+    local y = 0
+    if self.title then
+        self.title:ClearAllPoints()
+        self.title:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 4, y)
+        if self.status then
+            self.status:ClearAllPoints()
+            self.status:SetPoint("LEFT", self.title, "RIGHT", 10, 0)
+        end
+        y = y - 24
+        if self.subtitle then
+            self.subtitle:ClearAllPoints()
+            self.subtitle:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 4, y)
+            self.subtitle:SetWidth(math.max(100, width - 8))
+            y = y - math.ceil(self.subtitle:GetStringHeight() or 0) - 8
+        end
+    end
+    local tabbed = #self.tabs > 1
+    if tabbed then
+        local x = 2
+        for _, tab in ipairs(self.tabs) do
+            if not tab.button then
+                tab.button = Kit.Tab(self.frame, tab.name or "")
+                tab.button:SetScript("OnClick", function()
+                    if SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_TAB then PlaySound(SOUNDKIT.IG_CHARACTER_INFO_TAB) end
+                    self:SelectTab(tab.index)
+                end)
+            end
+            tab.button:ClearAllPoints()
+            tab.button:SetPoint("BOTTOMLEFT", self.frame, "TOPLEFT", x, y - TAB_ROW)
+            x = x + tab.button:GetWidth() + 2
+        end
+        y = y - TAB_ROW
+    end
+    if tabbed or self.title then
+        self.tabRule:ClearAllPoints()
+        self.tabRule:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 2, y)
+        self.tabRule:SetPoint("TOPRIGHT", self.frame, "TOPRIGHT", -2, y)
+        self.tabRule:Show()
+        y = y - 12
+    end
+    self.scroll:ClearAllPoints()
+    self.scroll:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 0, y)
+    self.scroll:SetPoint("BOTTOMRIGHT", self.frame, "BOTTOMRIGHT", -18, 0)
+end
+
+-- Split whole sections between two columns, as even as they go: the taller
+-- column as short as can be, then the left one the taller. Each column keeps
+-- the sections' order.
+local function SplitColumns(heights)
+    local n = #heights
+    if n < 2 or n > 12 then return 0 end
+    local pick, best = 0, math.huge
+    for mask = 0, 2 ^ n - 1 do
+        local a, b, m = 0, 0, mask
+        for i = 1, n do
+            if m % 2 == 1 then b = b + heights[i] else a = a + heights[i] end
+            m = math.floor(m / 2)
+        end
+        local score = math.max(a, b) * 1000 + (a < b and 1 or 0)
+        if score < best then pick, best = mask, score end
+    end
+    return pick
+end
+
+-- The tab-row focus stop (first on a tabbed page): left/right switch tabs.
+local function TabStop(page)
+    if #page.tabs < 2 then return nil end
+    page.tabStop = page.tabStop or {
+        activate = function(button)
+            if button == "PAD1" then return end
+            local step = button == "PADDLEFT" and -1 or 1
+            page:SelectTab((page.shown - 1 + step) % #page.tabs + 1, true)
+        end,
+        leftRight = true,
+    }
+    page.tabStop.anchor = page.tabs[page.shown].button
+    return page.tabStop
+end
+
+-- Lay out the shown tab's sections in columns and rebuild its focus order.
+function PageMixin:Layout()
+    local tab = self.tabs[self.shown]
+    if not tab then return end
+    local width = math.max(200, (self.scroll:GetWidth() or 0) > 0 and self.scroll:GetWidth() or DEFAULT_WIDTH)
+    local columns = tab.columns == 1 and 1 or 2
+    local colW = columns == 2 and math.floor((width - COL_GAP) / 2) or width
+    tab.content:SetWidth(width)
+
+    -- Rows at the column's width; each section's height.
+    local heights = {}
+    for i, section in ipairs(tab.sections) do
+        local h = section.head and HEAD_H + HEAD_SPACE or 0
+        for _, row in ipairs(section.rows) do
+            row.height = row.frame:IsShown() and math.max(0, row:Layout(colW) or 0) or 0
+            if row.height > 0 then h = h + row.height + ROW_GAP end
+        end
+        heights[i] = h
+    end
+    local mask = columns == 2 and SplitColumns(heights) or 0
+
+    local stops = {}
+    local stop = TabStop(self)
+    if stop then stops[1] = stop end
+    local tallest = 0
+    for col = 1, columns do
+        local x0, y = (col - 1) * (colW + COL_GAP), 0
+        local m = mask
+        for _, section in ipairs(tab.sections) do
+            local inThis = (m % 2 == 1 and 2 or 1) == col
+            m = math.floor(m / 2)
+            if inThis then
+                if section.head then
+                    if y < 0 then y = y - HEAD_SPACE end
+                    section.head:Place(x0, y, colW)
+                    y = y - HEAD_H
+                end
+                for _, row in ipairs(section.rows) do
+                    row.frame:ClearAllPoints()
+                    row.frame:SetPoint("TOPLEFT", tab.content, "TOPLEFT", x0, y)
+                    row.frame:SetSize(colW, math.max(1, row.height))
+                    if row.height > 0 then
+                        y = y - row.height - ROW_GAP
+                        for _, entry in ipairs(row.focus) do stops[#stops + 1] = entry end
+                    end
+                end
+            end
+        end
+        tallest = math.max(tallest, -y)
+    end
+    -- (stops the page added outside a row, e.g. a module's own control)
+    for _, entry in ipairs(tab.looseFocus or {}) do stops[#stops + 1] = entry end
+    wipe(tab.focusables)
+    for i, entry in ipairs(stops) do tab.focusables[i] = entry end
+
+    tab.content:SetHeight(math.max(1, tallest + 10))
+    self.bar:Update(tallest + 10)
+end
+
+function PageMixin:SelectTab(index, keepFocus)
+    if not self.tabs[index] then return end
+    self.shown = index
+    for i, tab in ipairs(self.tabs) do
+        tab.content:SetShown(i == index)
+        if tab.button then tab.button:SetKitSelected(i == index) end
+        if i ~= index then self:ReleaseTextFocus() end
+    end
+    self.scroll:SetScrollChild(self.tabs[index].content)
+    self.focusables = self.tabs[index].focusables
+    self:Layout()
+    self.bar:ScrollTo(0)
+    if not keepFocus then self.focusIndex = nil end
+    addon:HideFocusTip()
+end
+
+-- ---------------------------------------------------------------------------
 -- Gamepad focus stops. anchor: the frame the arrow points at (its left edge).
 -- activate(button): PAD1, PADDLEFT or PADDRIGHT. leftRight: the control uses
--- D-pad left/right itself (slider, dropdown); elsewhere left goes back to the
--- page list.
+-- D-pad left/right itself (slider, dropdown, tab row); elsewhere left goes
+-- back to the page list.
 -- ---------------------------------------------------------------------------
 function PageMixin:AddFocus(anchor, activate, leftRight)
-    self.focusables[#self.focusables + 1] = { anchor = anchor, activate = activate, leftRight = leftRight }
+    local entry = { anchor = anchor, activate = activate, leftRight = leftRight }
+    if self.row then
+        entry.row = self.row
+        self.row.focus[#self.row.focus + 1] = entry
+    else
+        self.tab.looseFocus = self.tab.looseFocus or {}
+        self.tab.looseFocus[#self.tab.looseFocus + 1] = entry
+    end
 end
 
 function PageMixin:FocusUsesLeftRight()
@@ -589,25 +809,27 @@ function PageMixin:FocusUsesLeftRight()
     return entry and entry.leftRight or false
 end
 
--- Point the arrow at the focused stop and scroll it into view.
+-- Point the arrow at the focused stop, scroll it into view, and show its
+-- description beside the window (the controller has no mouse-over).
 function PageMixin:ShowFocus()
     local entry = self.focusables[self.focusIndex]
     if not entry then
         addon:PointAt(nil)
         return
     end
-    local top, rowTop, rowBottom = self.content:GetTop(), entry.anchor:GetTop(), entry.anchor:GetBottom()
-    if top and rowTop and rowBottom then
+    local top, rowTop, rowBottom = self.tabs[self.shown].content:GetTop(), entry.anchor:GetTop(), entry.anchor:GetBottom()
+    if top and rowTop and rowBottom and entry.row then
         local offsetTop, offsetBottom = top - rowTop, top - rowBottom
         local view = self.scroll:GetHeight()
         local scroll = self.scroll:GetVerticalScroll()
         if offsetTop - 16 < scroll then
-            self.scroll:SetVerticalScroll(math.max(0, offsetTop - 16))
+            self.bar:ScrollTo(offsetTop - 16)
         elseif offsetBottom + 16 > scroll + view then
-            self.scroll:SetVerticalScroll(math.min(self.scroll:GetVerticalScrollRange(), offsetBottom + 16 - view))
+            self.bar:ScrollTo(offsetBottom + 16 - view)
         end
     end
     addon:PointAt(entry.anchor)
+    addon:ShowFocusTip(entry.row and entry.row.tip)
 end
 
 -- Next/previous stop that's visible (plugin pages can hide parts).
@@ -619,7 +841,7 @@ function PageMixin:MoveFocus(delta)
     repeat
         index = index + delta
         local entry = self.focusables[index]
-        if entry and entry.anchor:IsVisible() then
+        if entry and entry.anchor and entry.anchor:IsVisible() then
             self.focusIndex = index
             self:ShowFocus()
             return true
@@ -648,24 +870,21 @@ end
 function PageMixin:ClearFocus()
     self:ReleaseTextFocus()
     self.focusIndex = nil
-    self.scroll:SetVerticalScroll(0)
-end
-
-function PageMixin:Space(px)
-    self.y = self.y - (px or 10)
+    self.bar:ScrollTo(0)
+    addon:HideFocusTip()
 end
 
 function PageMixin:Refresh()
     self.refreshing = true
     for _, refresh in ipairs(self.refreshers) do addon:SafeCall(refresh) end
     self.refreshing = nil
+    self:Layout()
 end
 
 function PageMixin:Finish()
-    self.content:SetHeight(math.abs(self.y) + 30)
-    if ScrollFrame_OnScrollRangeChanged then
-        addon:SafeCall(ScrollFrame_OnScrollRangeChanged, self.scroll)
-    end
+    self.row, self.section = nil, nil
+    self:LayoutFrame()
+    self:SelectTab(self.shown or 1)
 end
 
 -- Refresh every page that's on screen (after a setting changed elsewhere).
