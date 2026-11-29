@@ -41,6 +41,17 @@ local OUTER_TOP = 36         -- room for the title above the tabs
 local BOX = 16
 local GAP = 22
 local BG_ALPHA = 0.85        -- extra black under the Dialog frame's own 80%
+local BOX_LINE = 10          -- how far inside its edge the Options frame draws its line
+-- Top tabs: the chat-tab art's full height, text padded both sides.
+local TAB_ORDER = { "Home", "Featured", "Current", "Recent", "Suggested", "Options" }
+local TAB_HEIGHT = 32
+local TAB_PAD = 16
+local TAB_MIN_WIDTH = 64
+local TAB_GAP = 2
+local TAB_X = 4              -- first tab, in from the menu column's left edge
+local TAB_BOTTOM_TRIM = 4    -- matches the guide viewer's tab art trim (Zygor.lua)
+local BACKDROP_PIECES = { "Center", "TopLeftCorner", "TopRightCorner", "BottomLeftCorner",
+    "BottomRightCorner", "TopEdge", "BottomEdge", "LeftEdge", "RightEdge" }
 local SECTIONS = { "MenuColumn", "CenterColumn", "WideColumn", "FullColumn", "RightColumn" }
 local OPTION_FONTS = { "ZygorFontDialog", "ZygorFontDialogGray", "ZygorFontDialogLarge", "ZygorFontDialogSmall" }
 
@@ -48,7 +59,8 @@ local styled = false        -- our look is on
 local hooked = false
 local outer                 -- the Dialog frame around the menu
 local boxes = {}            -- [section key] = inner Options frame
-local savedLayout = {}      -- [frame] = { points, width }: Zygor's layout
+local savedLayout = {}      -- [frame] = { points, width, height }: Zygor's layout
+local widgetBoxes = {}      -- [Home widget frame] = Options frame line
 local tabArt = {}           -- [tab button] = { bg, sel, hl, highlight = Zygor's SetHighlight }
 local closeArt              -- { art, glow, saved = { points, level, size } }
 local fontSaved = {}        -- [font string or font object] = { path, size, flags }
@@ -321,10 +333,11 @@ end
 
 -- The settings window's inner frame (Edit Mode's OptionsFrame nine-slice),
 -- BOX px outside a column, one level below it.
-local function MakeBox(column)
+local function MakeBox(column, out)
+    out = out or BOX
     local box = CreateFrame("Frame", nil, column)
-    box:SetPoint("TOPLEFT", -BOX, BOX)
-    box:SetPoint("BOTTOMRIGHT", BOX, -BOX)
+    box:SetPoint("TOPLEFT", -out, out)
+    box:SetPoint("BOTTOMRIGHT", out, -out)
     box:EnableMouse(false)
     if NineSliceUtil and NineSliceUtil.GetLayout and NineSliceUtil.GetLayout("UniqueCornersLayout") then
         pcall(NineSliceUtil.ApplyLayoutByName, box, "UniqueCornersLayout", "OptionsFrame")
@@ -338,7 +351,7 @@ local function SaveLayout(f)
     if not f or savedLayout[f] then return end
     local points = {}
     for i = 1, f:GetNumPoints() do points[i] = { f:GetPoint(i) } end
-    savedLayout[f] = { points = points, width = f:GetWidth() }
+    savedLayout[f] = { points = points, width = f:GetWidth(), height = f:GetHeight() }
 end
 
 local function RestoreLayout(MF)
@@ -348,7 +361,7 @@ local function RestoreLayout(MF)
         else
             f:ClearAllPoints()
             for _, p in ipairs(saved.points) do f:SetPoint(unpack(p)) end
-            f:SetWidth(saved.width)
+            f:SetSize(saved.width, saved.height)
         end
     end
     wipe(savedLayout)
@@ -387,6 +400,67 @@ local function LayOutColumns(MF)
     MF:SetWidth(menuW + GAP + centerW + GAP + rightW)
 end
 
+-- Top tabs at the full chat-tab art height, as wide as their text plus
+-- padding, side by side, sitting on the menu column frame's top line (the
+-- line is BOX - BOX_LINE above the column; the art's bottom is
+-- TAB_BOTTOM_TRIM above the button's).
+local function LayOutTabs(MF)
+    local tabs, menu = MF.Header and MF.Header.Tabs, MF.MenuColumn
+    if not (tabs and menu) then return end
+    local prev
+    for _, key in ipairs(TAB_ORDER) do
+        local b = tabs[key]
+        if b then
+            SaveLayout(b)
+            local fs = b.GetFontString and b:GetFontString()
+            local textW = fs and fs:GetStringWidth() or 0
+            b:SetSize(math.max(textW + 2 * TAB_PAD, TAB_MIN_WIDTH), TAB_HEIGHT)
+            b:ClearAllPoints()
+            if prev then
+                b:SetPoint("BOTTOMLEFT", prev, "BOTTOMRIGHT", TAB_GAP, 0)
+            else
+                b:SetPoint("BOTTOMLEFT", menu, "TOPLEFT", TAB_X, BOX - BOX_LINE - TAB_BOTTOM_TRIM)
+            end
+            if b:IsShown() then prev = b end
+            local skin = tabArt[b]
+            if skin then
+                for _, triple in ipairs({ skin.bg, skin.sel, skin.hl }) do ns.LayoutTabTriple(triple, b) end
+            end
+        end
+    end
+end
+
+-- Home widgets: Zygor's grey backdrop hidden (its pieces at zero alpha, so
+-- its hover recolouring stays invisible), an Options frame line on each
+-- widget's edge instead.
+local function WidgetFrames()
+    local W = _G.ZGV and _G.ZGV.Widgets
+    local parent = W and W.Parent
+    local list = {}
+    if not parent then return list end
+    for _, child in ipairs({ parent:GetChildren() }) do
+        if child.resizer and child.GetBackdrop then list[#list + 1] = child end
+    end
+    return list
+end
+
+local function StyleWidgets(on)
+    for _, frame in ipairs(WidgetFrames()) do
+        for _, key in ipairs(BACKDROP_PIECES) do
+            if frame[key] then frame[key]:SetAlpha(on and 0 or 1) end
+        end
+        local box = widgetBoxes[frame]
+        if on and not box then
+            box = MakeBox(frame, BOX_LINE)
+            widgetBoxes[frame] = box
+        end
+        if box then
+            box:SetFrameLevel(frame:GetFrameLevel())
+            box:SetShown(on)
+        end
+    end
+end
+
 local function StyleFrame(MF, on)
     outer = outer or CreateOuter(MF)
     StyleClose_anchor = outer
@@ -403,6 +477,7 @@ local function StyleFrame(MF, on)
         end
     end
     if on then LayOutColumns(MF) else RestoreLayout(MF) end
+    StyleWidgets(on)
     StyleClose(MF.Header and MF.Header.CloseButton, on)
 end
 
@@ -445,6 +520,7 @@ local function StyleMenu()
         StyleFrame(MF, true)
         ClearZygorChrome(MF)
         StyleTabs(true)
+        LayOutTabs(MF)
         StyleImages(true)
         NativeFontsIn(MF)
         ApplyOptionFonts()
@@ -485,12 +561,23 @@ function ns.HookGuideMenu()
         hooksecurefunc(gm, "Open", function()
             if styled then
                 StyleTabs(true)
+                LayOutTabs(MainFrame())
                 NativeFontsIn(MainFrame())
             end
         end)
     end
     if gm.Update then hooksecurefunc(gm, "Update", StyleRows) end
     if ZGV.SetSkin then hooksecurefunc(ZGV, "SetSkin", StyleMenu) end
+    -- Home widgets: added, laid out or re-skinned (direct calls; the skin
+    -- message is caught by the SetSkin hook).
+    local W = ZGV.Widgets
+    if W then
+        for _, name in ipairs({ "ApplyLayout", "AddWidget", "ApplySkin" }) do
+            if W[name] then
+                hooksecurefunc(W, name, function() if styled then StyleWidgets(true) end end)
+            end
+        end
+    end
     -- Direct calls (e.g. its menu opacity option) reset the column anchors.
     if gm.ApplySkin then
         hooksecurefunc(gm, "ApplySkin", function() if styled then StyleMenu() end end)
