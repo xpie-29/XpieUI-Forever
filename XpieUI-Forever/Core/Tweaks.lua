@@ -7,8 +7,10 @@
 -- container, each bar inside it 3px smaller, the dividers spaced along it,
 -- the rested marker), so all of them are resized here. Edit Mode still places
 -- the bars; whenever the game sizes them again, the custom size goes back on.
--- Only frame methods are used on the game's frames (sizes and points); none of
--- their Lua is called or written, so Edit Mode isn't tainted.
+-- On the game's frames only frame methods (sizes, points) and one getter (the
+-- Edit Mode width setting) are used; none of their Lua is written, so Edit
+-- Mode isn't tainted. The game's own size is the one it last set: whenever the
+-- container isn't at the size we last gave it, the game has just sized it.
 
 local _, addon = ...
 
@@ -24,7 +26,7 @@ addon.defaults.tweaks = {
 }
 
 local CONTAINERS = { "MainStatusTrackingBarContainer", "SecondaryStatusTrackingBarContainer" }
-local state = {}             -- [index] = { natural = { w, h }, applied = bool }
+local state = {}             -- [index] = { natural = { w, h }, target = { w, h } or nil }
 local applying = false
 local pending = false
 
@@ -44,21 +46,21 @@ local function EditModePercent(c)
     return value
 end
 
--- The size the game wants (Edit Mode's), read without changing anything.
+-- The size the game last gave the bar (Edit Mode's), taken from the frame:
+-- if it isn't at the size we gave it, the game sized it since.
 local function NaturalSize(i, c)
     local s = state[i]
-    local w
-    if c.GetExpectedWidth then
-        local ok, value = pcall(c.GetExpectedWidth, c)
-        if ok and type(value) == "number" and value > 0 then w = value end
+    if not s then
+        s = {}
+        state[i] = s
     end
-    return w or (s and s.natural and s.natural[1]) or c:GetWidth(), (s and s.natural and s.natural[2]) or NATIVE_H
-end
-
--- The full (100%) width the percentages are of.
-local function FullWidth(i, c)
-    local w = NaturalSize(i, c)
-    return w * 100 / EditModePercent(c)
+    local w, h = c:GetWidth(), c:GetHeight()
+    local t = s.target
+    if not s.natural or not t or math.abs(w - t[1]) > 0.5 or math.abs(h - t[2]) > 0.5 then
+        if w > 0 and h > 0 then s.natural = { w, h } end
+    end
+    local n = s.natural or { w, NATIVE_H }
+    return n[1], n[2]
 end
 
 -- The current width as a % of the full bar, and the height, for the sliders.
@@ -121,20 +123,16 @@ local function ApplyBar(i)
     local c = Container(i)
     local db = BarDB(i)
     if not (c and db) then return end
-    local s = state[i] or {}
-    state[i] = s
-    if not s.applied then
-        -- the game's own size, before ours goes on
-        s.natural = { c:GetWidth(), c:GetHeight() }
-    end
+    local w, h = NaturalSize(i, c)
+    local s = state[i]
     if db.custom then
-        local pct, h = addon:GetStatusBarSize(i)
-        Resize(c, FullWidth(i, c) * pct / 100, h)
-        s.applied = true
-    elseif s.applied then
-        local w, h = NaturalSize(i, c)
+        local pct, height = addon:GetStatusBarSize(i)
+        local tw = w * 100 / EditModePercent(c) * pct / 100
+        s.target = { tw, height }
+        Resize(c, tw, height)
+    elseif s.target then
+        s.target = nil
         Resize(c, w, h)
-        s.applied = false
     end
 end
 
@@ -154,7 +152,7 @@ local function Reapply()
     local any = false
     for i = 1, #CONTAINERS do
         local db = BarDB(i)
-        if (db and db.custom) or (state[i] and state[i].applied) then any = true end
+        if (db and db.custom) or (state[i] and state[i].target) then any = true end
     end
     if not any then return end
     pending = true
