@@ -11,6 +11,7 @@
 
 Core\Core.lua
 Core\Tweaks.lua
+Core\AddonDrawer.lua
 Core\Plugins.lua
 Core\CameraRecovery.lua
 Core\Panels.lua

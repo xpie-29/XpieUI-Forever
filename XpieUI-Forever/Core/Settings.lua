@@ -88,6 +88,13 @@ local function BuildTweaksTab(page)
         get = function() return XpieUIForeverDB.tweaks.bagBar end,
         set = function(value) XpieUIForeverDB.tweaks.bagBar = value and true or false; addon:SettingsChanged() end,
     })
+    page:Header("Addon Buttons")
+    page:Checkbox({
+        label = "Addon Button Drawer", icon = "INV_Box_02",
+        description = "A micro menu button left of the micro menu (a chest) that opens a drawer of your addons' minimap buttons, each drawn as a micro menu button. Off puts every button back on the minimap.",
+        get = function() return XpieUIForeverDB.tweaks.addonDrawer end,
+        set = function(value) XpieUIForeverDB.tweaks.addonDrawer = value and true or false; addon:SettingsChanged() end,
+    })
 end
 
 local function BuildMainPage()

@@ -37,6 +37,7 @@ addon.defaults.tweaks = {
     barArt = false,           -- action bar 1's frame on every other action bar
     bagBar = false,           -- the bag bar without its art, folding to backpack and keyring
     bagsFolded = true,
+    addonDrawer = false,      -- the addon button drawer (AddonDrawer.lua)
 }
 
 local CONTAINERS = { "MainStatusTrackingBarContainer", "SecondaryStatusTrackingBarContainer" }
