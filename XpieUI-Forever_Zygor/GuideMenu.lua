@@ -488,52 +488,96 @@ end
 --                themselves when its skin's StyleAceGUI is off, so
 --                ZGV.UI.SkinData answers false for that one key while our
 --                style is on (the widgets read it each time they skin)
---   sliders      Blizzard's minimal slider (MinimalSliderTemplate art: bar
---                ends, middle, diamond thumb)
+--                (box kept under the tick)
+--   sliders      Blizzard's minimal slider with steppers, laid over Zygor's
 --   dropdowns    Blizzard's dropdown (common-dropdown-textholder, gold
 --                common-dropdown-a-button arrow with hover / pressed art)
 -- Widgets are pooled; each is styled when it's handed out (OnAcquire) and
 -- when it re-skins. A widget handed out before a style switch catches up the
 -- next time Zygor opens the page.
 -- ---------------------------------------------------------------------------
-local SLIDER_ATLAS = { left = "Minimal_SliderBar_Left", middle = "Minimal_SliderBar_Middle",
-                       right = "Minimal_SliderBar_Right", thumb = "Minimal_SliderBar_Button" }
 local DROPDOWN_BG = "common-dropdown-textholder"
 local DROPDOWN_ARROW = "common-dropdown-a-button"
-local sliderArt = {}        -- [slider frame] = { left, middle, right, thumb }
 local dropdownArt = {}      -- [dropdown widget] = { bg, arrow, textPoints, Update }
 
 local function AtlasExists(name)
     return C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(name) ~= nil
 end
 
+-- Sliders: a real Blizzard minimal slider with steppers
+-- (MinimalSliderWithSteppersTemplate, as in the settings window) laid over
+-- Zygor's slider, which stays underneath, invisible and click-through, and
+-- keeps doing the work: ours moves it (and tells Zygor's options, as a mouse
+-- release would), and it moves ours when Zygor sets a value or range.
+local overlays = {}         -- [Zygor slider frame] = our slider
+
+local function SyncOverlay(s)
+    local o = overlays[s]
+    if not o then return end
+    local lo, hi = s:GetMinMaxValues()
+    local step = s:GetValueStep()
+    if not (lo and hi) or hi <= lo then return end
+    if not step or step <= 0 then step = (hi - lo) / 100 end
+    o.syncing = true
+    o:Init(s:GetValue(), lo, hi, math.max(1, math.floor((hi - lo) / step + 0.5)))
+    o:SetEnabled(s:IsEnabled())
+    o.syncing = false
+end
+
+local function MakeOverlay(widget, s)
+    local ok, o = pcall(CreateFrame, "Frame", nil, widget.frame, "MinimalSliderWithSteppersTemplate")
+    if not ok then return end
+    o:SetPoint("LEFT", s, "LEFT")
+    o:SetPoint("RIGHT", s, "RIGHT")
+    o:SetHeight(32)
+    o:SetFrameLevel(s:GetFrameLevel() + 2)
+    o:RegisterCallback(MinimalSliderWithSteppersMixin.Event.OnValueChanged, function(_, value)
+        if o.syncing then return end
+        local lo = s:GetMinMaxValues()
+        local step = s:GetValueStep()
+        if step and step > 0 then value = lo + math.floor((value - lo) / step + 0.5) * step end
+        if s:GetValue() ~= value then
+            o.syncing = true                        -- (no re-Init mid-drag)
+            s:SetValue(value)                       -- Zygor's OnValueChanged
+            o.syncing = false
+            if widget.Fire then widget:Fire("OnMouseUp", widget.value) end
+        end
+    end, o)
+    for _, method in ipairs({ "SetMinMaxValues", "SetValueStep", "SetValue", "Enable", "Disable" }) do
+        hooksecurefunc(s, method, function() if not o.syncing then SyncOverlay(s) end end)
+    end
+    overlays[s] = o
+    return o
+end
+
 local function StyleSlider(widget)
     local s = widget.slider
     if not s then return end
-    local art = sliderArt[s]
-    if styled and AtlasExists(SLIDER_ATLAS.thumb) then
-        if not art then
-            art = {}
-            art.left = s:CreateTexture(nil, "BACKGROUND")
-            art.left:SetAtlas(SLIDER_ATLAS.left, true)
-            art.left:SetPoint("LEFT")
-            art.right = s:CreateTexture(nil, "BACKGROUND")
-            art.right:SetAtlas(SLIDER_ATLAS.right, true)
-            art.right:SetPoint("RIGHT")
-            art.middle = s:CreateTexture(nil, "BACKGROUND")
-            art.middle:SetAtlas(SLIDER_ATLAS.middle)
-            art.middle:SetPoint("TOPLEFT", art.left, "TOPRIGHT")
-            art.middle:SetPoint("BOTTOMRIGHT", art.right, "BOTTOMLEFT")
-            art.thumb = s:CreateTexture(nil, "ARTWORK")
-            sliderArt[s] = art
-        end
-        if s.SetBackdrop then s:SetBackdrop(nil) end
-        for _, key in ipairs({ "left", "middle", "right" }) do art[key]:Show() end
-        art.thumb:SetAtlas(SLIDER_ATLAS.thumb, true)
-        s:SetThumbTexture(art.thumb)
-    elseif art then
-        -- Zygor's ApplySkin (run just before) has put its bar and thumb back.
-        for _, key in ipairs({ "left", "middle", "right" }) do art[key]:Hide() end
+    local o = overlays[s]
+    if styled and _G.MinimalSliderWithSteppersMixin then
+        o = o or MakeOverlay(widget, s)
+        if not o then return end
+        s:SetAlpha(0)
+        s:EnableMouse(false)
+        s:EnableMouseWheel(false)
+        o:Show()
+        SyncOverlay(s)
+    elseif o then
+        o:Hide()
+        s:SetAlpha(1)
+        s:EnableMouse(true)
+        s:EnableMouseWheel(true)
+    end
+end
+
+-- Check boxes: Zygor hides the box when the tick shows (its own art has
+-- both in one); Blizzard's tick goes on top of the box.
+local function StyleCheckBox(widget)
+    if not styled then return end
+    local bg = widget.checkbg
+    local tex = bg and bg:GetTexture()
+    if tex == 130755 or (type(tex) == "string" and tex:lower():find("ui%-checkbox%-up")) then
+        bg:Show()
     end
 end
 
@@ -600,6 +644,8 @@ local function StyleAceWidget(widget)
         StyleSlider(widget)
     elseif kind == "Dropdown-Z" then
         StyleDropdown(widget)
+    elseif kind == "CheckBox-Z" then
+        StyleCheckBox(widget)
     end
 end
 
@@ -618,7 +664,7 @@ local function HookAceGUI()
     -- Every new widget: styled each time it's handed out or re-skins.
     hooksecurefunc(AceGUI, "RegisterAsWidget", function(_, widget)
         if type(widget) ~= "table" then return end
-        for _, method in ipairs({ "OnAcquire", "ApplySkin" }) do
+        for _, method in ipairs({ "OnAcquire", "ApplySkin", "SetValue", "SetType" }) do
             if type(widget[method]) == "function" then
                 hooksecurefunc(widget, method, StyleAceWidget)
             end

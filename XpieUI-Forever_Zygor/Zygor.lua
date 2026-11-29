@@ -1073,6 +1073,7 @@ function plugin:OnTargetLoaded()
     ApplyFont()
     if ns.HookGuideMenu then core:SafeCall(ns.HookGuideMenu) end
     if ns.HookMapButton then core:SafeCall(ns.HookMapButton) end
+    if ns.HookMenus then core:SafeCall(ns.HookMenus) end
 end
 
 -- ---------------------------------------------------------------------------
