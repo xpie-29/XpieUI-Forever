@@ -419,36 +419,34 @@ local function BagArt(alpha)
     end
 end
 
--- The keyring's slot frame: Blizzard's is tall and narrow for a horizontal
--- bar and stays so on a vertical one, where the slot lies down; there it
--- gets the bag slots' own frame, fitted to the slot.
-local KEY_FRAME = "ui-hud-actionbar-iconframe-bags"
-local keyFrame      -- the game's own: { atlas, w, h, points }
+-- The keyring's slot frame: Blizzard's is tall and narrow (for a horizontal
+-- bar) and stays so on a vertical one, where the slot lies down. There the
+-- game's frame is faded out and the same art drawn over the slot, turned a
+-- quarter (in place, as the arrow; its rect is the upright art's).
+local KEY_FRAME = "UI-HUD-ActionBar-IconFrame-Small"
+local keyOverlay
 
 local function KeyFrame(turn)
     local keys = KeyRingButton
     local normal = keys and keys.GetNormalTexture and keys:GetNormalTexture()
     if not normal then return end
     if turn then
-        if not keyFrame then
-            local w, h = normal:GetSize()
-            local points = {}
-            for i = 1, normal:GetNumPoints() do points[i] = { normal:GetPoint(i) } end
-            keyFrame = { normal:GetAtlas(), w, h, points }
+        if not keyOverlay then
+            local f = CreateFrame("Frame", nil, keys)
+            f:SetAllPoints(keys)
+            f.art = f:CreateTexture(nil, "ARTWORK")
+            f.art:SetPoint("CENTER", keys, "CENTER", 0, 0)
+            keyOverlay = f
         end
-        normal:SetTexCoord(0, 1, 0, 1)
-        normal:SetAtlas(KEY_FRAME)
-        normal:ClearAllPoints()
-        normal:SetPoint("CENTER", keys, "CENTER", 0, 0)
-        normal:SetSize(keys:GetWidth() + 1, keys:GetHeight() + 1)
-    elseif keyFrame then
-        local saved = keyFrame
-        keyFrame = nil
-        normal:SetTexCoord(0, 1, 0, 1)
-        if saved[1] then normal:SetAtlas(saved[1]) end
-        normal:ClearAllPoints()
-        for _, p in ipairs(saved[4]) do normal:SetPoint(unpack(p)) end
-        normal:SetSize(saved[2], saved[3])
+        keyOverlay:SetFrameLevel(keys:GetFrameLevel() + 2)
+        keyOverlay.art:SetAtlas(KEY_FRAME)
+        keyOverlay.art:SetSize(keys:GetHeight(), keys:GetWidth() + 1)
+        keyOverlay.art:SetRotation(math.pi / 2)
+        keyOverlay:Show()
+        normal:SetAlpha(0)
+    else
+        if keyOverlay then keyOverlay:Hide() end
+        normal:SetAlpha(1)
     end
 end
 
