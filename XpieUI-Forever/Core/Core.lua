@@ -111,6 +111,7 @@ function addon:ApplyAll()
         self.applyPending = true
         return
     end
+    self:SafeCall(self.ApplyTweaks, self)
     for _, plugin in ipairs(self.plugins) do
         if plugin.Apply and self:IsPluginRunning(plugin) then
             self:SafeCall(plugin.Apply, plugin)
@@ -147,6 +148,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         if arg1 == addonName then
             XpieUIForeverDB = type(XpieUIForeverDB) == "table" and XpieUIForeverDB or {}
             CopyDefaults(XpieUIForeverDB, addon.defaults)
+            XpieUIForeverDB.barsProbe = nil   -- left by a 0.11 test build
             addon:OnShellLoaded()
             -- Camera crash recovery runs whether or not the Quest module is on.
             addon:SafeCall(addon.RecoverCamera, addon)
@@ -156,6 +158,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "PLAYER_LOGIN" then
         addon.ready = true
         addon:CreateSettings()
+        addon:SafeCall(addon.HookTweaks, addon)
         addon:OnPlayerLogin()
         addon:ApplyAll()
     elseif event == "PLAYER_REGEN_ENABLED" and addon.applyPending then
