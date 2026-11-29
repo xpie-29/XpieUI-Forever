@@ -50,8 +50,9 @@ local TAB_MIN_WIDTH = 64
 local TAB_GAP = 2
 local TAB_X = 4              -- first tab, in from the menu column's left edge
 local TAB_BOTTOM_TRIM = 4    -- matches the guide viewer's tab art trim (Zygor.lua)
-local BACKDROP_PIECES = { "Center", "TopLeftCorner", "TopRightCorner", "BottomLeftCorner",
-    "BottomRightCorner", "TopEdge", "BottomEdge", "LeftEdge", "RightEdge" }
+local TAB_DROP = 5           -- measured in game: the tabs' art sat this far above the line
+local TAB_TEXT_DROP = 5      -- text below the button's centre, into the tab shape
+                             -- (Blizzard's chat tabs: CENTER 0,-5)
 local SECTIONS = { "MenuColumn", "CenterColumn", "WideColumn", "FullColumn", "RightColumn" }
 local OPTION_FONTS = { "ZygorFontDialog", "ZygorFontDialogGray", "ZygorFontDialogLarge", "ZygorFontDialogSmall" }
 
@@ -347,11 +348,11 @@ end
 
 -- Columns GAP apart (Zygor overlaps them by a pixel), the menu widened to
 -- fit. Zygor's anchors and widths are kept for Original.
-local function SaveLayout(f)
+local function SaveLayout(f, pointsOnly)
     if not f or savedLayout[f] then return end
     local points = {}
     for i = 1, f:GetNumPoints() do points[i] = { f:GetPoint(i) } end
-    savedLayout[f] = { points = points, width = f:GetWidth(), height = f:GetHeight() }
+    savedLayout[f] = { points = points, width = f:GetWidth(), height = f:GetHeight(), pointsOnly = pointsOnly }
 end
 
 local function RestoreLayout(MF)
@@ -361,7 +362,7 @@ local function RestoreLayout(MF)
         else
             f:ClearAllPoints()
             for _, p in ipairs(saved.points) do f:SetPoint(unpack(p)) end
-            f:SetSize(saved.width, saved.height)
+            if not saved.pointsOnly then f:SetSize(saved.width, saved.height) end
         end
     end
     wipe(savedLayout)
@@ -415,11 +416,16 @@ local function LayOutTabs(MF)
             local fs = b.GetFontString and b:GetFontString()
             local textW = fs and fs:GetStringWidth() or 0
             b:SetSize(math.max(textW + 2 * TAB_PAD, TAB_MIN_WIDTH), TAB_HEIGHT)
+            if fs then
+                SaveLayout(fs, true)
+                fs:ClearAllPoints()
+                fs:SetPoint("CENTER", b, "CENTER", 0, -TAB_TEXT_DROP)
+            end
             b:ClearAllPoints()
             if prev then
                 b:SetPoint("BOTTOMLEFT", prev, "BOTTOMRIGHT", TAB_GAP, 0)
             else
-                b:SetPoint("BOTTOMLEFT", menu, "TOPLEFT", TAB_X, BOX - BOX_LINE - TAB_BOTTOM_TRIM)
+                b:SetPoint("BOTTOMLEFT", menu, "TOPLEFT", TAB_X, BOX - BOX_LINE - TAB_BOTTOM_TRIM - TAB_DROP)
             end
             if b:IsShown() then prev = b end
             local skin = tabArt[b]
@@ -430,9 +436,10 @@ local function LayOutTabs(MF)
     end
 end
 
--- Home widgets: Zygor's grey backdrop hidden (its pieces at zero alpha, so
--- its hover recolouring stays invisible), an Options frame line on each
--- widget's edge instead.
+-- Home widgets: Zygor's grey backdrop removed (SetBackdrop(nil); its hover
+-- recolouring then has nothing to colour), an Options frame line on each
+-- widget's edge instead, and the widget's title gold. Zygor's own skin pass
+-- (Widgets:ApplySkin) puts the backdrop back for Original.
 local function WidgetFrames()
     local W = _G.ZGV and _G.ZGV.Widgets
     local parent = W and W.Parent
@@ -446,8 +453,11 @@ end
 
 local function StyleWidgets(on)
     for _, frame in ipairs(WidgetFrames()) do
-        for _, key in ipairs(BACKDROP_PIECES) do
-            if frame[key] then frame[key]:SetAlpha(on and 0 or 1) end
+        if on then frame:SetBackdrop(nil) end
+        -- Most widgets call their title "header"; Guides History calls it "text".
+        local title = frame.header or frame.text
+        if title then
+            if on then SetGold(title) else title:SetTextColor(1, 1, 1, 1) end
         end
         local box = widgetBoxes[frame]
         if on and not box then
@@ -478,6 +488,8 @@ local function StyleFrame(MF, on)
     end
     if on then LayOutColumns(MF) else RestoreLayout(MF) end
     StyleWidgets(on)
+    local W = _G.ZGV and _G.ZGV.Widgets
+    if not on and W and W.ApplySkin then W:ApplySkin() end   -- Zygor's widget backdrops
     StyleClose(MF.Header and MF.Header.CloseButton, on)
 end
 
