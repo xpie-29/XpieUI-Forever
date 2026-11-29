@@ -1,13 +1,14 @@
 -- GuideMenu.lua  (XpieUI-Forever_Zygor module)
 -- Zygor's Guide Menu (Home / Featured / Current / Recent) in the native style,
 -- the XpieUI style only:
---   * the native tracker panel around it, its gold header bar titled
---     "Guide Menu", Blizzard's red close button on the bar
+--   * the XpieUI settings window's look: an outer Dialog frame over near-black,
+--     titled "Guide Menu", Blizzard's red close button in its corner
 --   * the Home / Featured / Current / Recent tabs in Blizzard's chat-tab art
 --     (like the guide viewer's tabs), gold text
 --   * each section (left column, guide list, wide and full columns, details)
---     a #202020 tooltip box (the Step List settings), Zygor's backdrops and
---     grey divider lines cleared, section titles gold
+--     in the settings' inner Options frame, columns spaced apart so content
+--     keeps clear of the borders; Zygor's backdrops and grey lines cleared,
+--     section titles gold
 --   * Blizzard's font instead of Zygor's Open Sans everywhere in the menu,
 --     and in Zygor's options pages (its ZygorFontDialog* font objects)
 --   * Zygor's mascot art and "no guide" / "no image" placeholders hidden
@@ -29,16 +30,24 @@
 local _, ns = ...
 
 local MENU_TITLE = "Guide Menu"
-local SECTION_GAP = 3        -- each section box sits this far inside its column
 local TAB_FONT_SIZE = 14     -- Zygor's 16 in Open Sans; Blizzard's font reads larger
-local CLOSE_SIZE, CLOSE_X = 20, -7
+local CLOSE_SIZE, CLOSE_X = 24, -4   -- the settings window's close button
+-- Layout, as in the XpieUI settings window: an outer Dialog frame, and an
+-- inner Options frame BOX px outside each column, so content keeps clear of
+-- the borders. Columns sit GAP apart (BOX + 8 + BOX).
+local OUTER_SIDE = 22        -- outer frame edge to the menu, sides and bottom
+local OUTER_TOP = 36         -- room for the title above the tabs
+local BOX = 8
+local GAP = 24
+local BG_ALPHA = 0.85        -- extra black under the Dialog frame's own 80%
 local SECTIONS = { "MenuColumn", "CenterColumn", "WideColumn", "FullColumn", "RightColumn" }
 local OPTION_FONTS = { "ZygorFontDialog", "ZygorFontDialogGray", "ZygorFontDialogLarge", "ZygorFontDialogSmall" }
 
 local styled = false        -- our look is on
 local hooked = false
-local panel                 -- the tracker panel around the menu
-local boxes = {}            -- [section key] = tooltip panel
+local outer                 -- the Dialog frame around the menu
+local boxes = {}            -- [section key] = inner Options frame
+local savedLayout = {}      -- [frame] = { points, width }: Zygor's layout
 local tabArt = {}           -- [tab button] = { bg, sel, hl, highlight = Zygor's SetHighlight }
 local closeArt              -- { art, glow, saved = { points, level, size } }
 local fontSaved = {}        -- [font string or font object] = { path, size, flags }
@@ -117,6 +126,8 @@ local function SetButtonArtAlpha(button, alpha)
     end
 end
 
+local StyleClose_anchor   -- the outer frame (set before StyleClose runs)
+
 local function StyleClose(button, on)
     if not button then return end
     if on and not closeArt then
@@ -148,9 +159,7 @@ local function StyleClose(button, on)
         closeArt.glow:Show()
         button:SetSize(CLOSE_SIZE, CLOSE_SIZE)
         button:ClearAllPoints()
-        button:SetPoint("RIGHT", panel.headerFrame, "RIGHT", CLOSE_X, 0)
-        local level = panel.headerFrame:GetFrameLevel()
-        if button:GetFrameLevel() <= level then button:SetFrameLevel(level + 2) end
+        button:SetPoint("TOPRIGHT", StyleClose_anchor, "TOPRIGHT", CLOSE_X, CLOSE_X)
     elseif closeArt.saved then
         closeArt.art:Hide()
         closeArt.glow:Hide()
@@ -260,36 +269,139 @@ end
 -- ---------------------------------------------------------------------------
 -- Frame, sections, titles
 -- ---------------------------------------------------------------------------
-local function PanelStyle()
-    local style = CopyTable(ns.plugin.db.panel or {})
-    style.title = MENU_TITLE
-    return style
+-- The outer frame: the settings window's Dialog border over near-black,
+-- the title above the tabs. It sits behind the menu (two levels below) and
+-- drags the menu like Zygor's own frame does.
+local function CreateOuter(MF)
+    local f = CreateFrame("Frame", nil, MF:GetParent() or UIParent)
+    f:SetPoint("TOPLEFT", MF, "TOPLEFT", -OUTER_SIDE, OUTER_TOP)
+    f:SetPoint("BOTTOMRIGHT", MF, "BOTTOMRIGHT", OUTER_SIDE, -OUTER_SIDE)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", function()
+        local fn = MF:GetScript("OnDragStart")
+        if fn then fn(MF) elseif MF:IsMovable() then MF:StartMoving() end
+    end)
+    f:SetScript("OnDragStop", function()
+        local fn = MF:GetScript("OnDragStop")
+        if fn then fn(MF) else MF:StopMovingOrSizing() end
+    end)
+
+    local ok, border = pcall(CreateFrame, "Frame", nil, f, "DialogBorderTranslucentTemplate")
+    if not ok then
+        border = CreateFrame("Frame", nil, f, "BackdropTemplate")
+        border:SetAllPoints()
+        border:SetBackdrop({
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            edgeSize = 16, insets = { left = 4, right = 4, top = 4, bottom = 4 },
+        })
+    end
+    f.border = border
+    local dark = border:CreateTexture(nil, "BACKGROUND", nil, -8)
+    dark:SetPoint("TOPLEFT", 6, -6)
+    dark:SetPoint("BOTTOMRIGHT", -6, 6)
+    dark:SetColorTexture(0, 0, 0, BG_ALPHA)
+
+    f.title = border:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+    f.title:SetPoint("TOP", 0, -15)
+    f.title:SetText(MENU_TITLE)
+
+    MF:HookScript("OnShow", function() f:SetShown(styled) end)
+    MF:HookScript("OnHide", function() f:Hide() end)
+    return f
 end
 
-local function SectionStyle()
-    local style = ns.ListStyle()
-    style.padding = -SECTION_GAP
-    return style
+local function LayerOuter(MF)
+    local level = math.max(0, MF:GetFrameLevel() - 2)
+    outer:SetFrameStrata(MF:GetFrameStrata())
+    outer:SetFrameLevel(level)
+    outer.border:SetFrameLevel(level)
+end
+
+-- The settings window's inner frame (Edit Mode's OptionsFrame nine-slice),
+-- BOX px outside a column, one level below it.
+local function MakeBox(column)
+    local box = CreateFrame("Frame", nil, column)
+    box:SetPoint("TOPLEFT", -BOX, BOX)
+    box:SetPoint("BOTTOMRIGHT", BOX, -BOX)
+    box:EnableMouse(false)
+    if NineSliceUtil and NineSliceUtil.GetLayout and NineSliceUtil.GetLayout("UniqueCornersLayout") then
+        pcall(NineSliceUtil.ApplyLayoutByName, box, "UniqueCornersLayout", "OptionsFrame")
+    end
+    return box
+end
+
+-- Columns GAP apart (Zygor overlaps them by a pixel), the menu widened to
+-- fit. Zygor's anchors and widths are kept for Original.
+local function SaveLayout(f)
+    if not f or savedLayout[f] then return end
+    local points = {}
+    for i = 1, f:GetNumPoints() do points[i] = { f:GetPoint(i) } end
+    savedLayout[f] = { points = points, width = f:GetWidth() }
+end
+
+local function RestoreLayout(MF)
+    for f, saved in pairs(savedLayout) do
+        if f == MF then
+            f:SetWidth(saved.width)
+        else
+            f:ClearAllPoints()
+            for _, p in ipairs(saved.points) do f:SetPoint(unpack(p)) end
+            f:SetWidth(saved.width)
+        end
+    end
+    wipe(savedLayout)
+end
+
+local function LayOutColumns(MF)
+    local H, menu, center, wide, right, full =
+        MF.Header, MF.MenuColumn, MF.CenterColumn, MF.WideColumn, MF.RightColumn, MF.FullColumn
+    if not (H and menu and center and wide and right and full) then return end
+    for _, f in ipairs({ MF, H, menu, center, wide, right, full }) do SaveLayout(f) end
+    local menuW = savedLayout[menu].width
+    local centerW = savedLayout[center].width
+    local rightW = savedLayout[right].width
+
+    H:ClearAllPoints()
+    H:SetPoint("TOPLEFT")
+    H:SetPoint("TOPRIGHT")
+    menu:ClearAllPoints()
+    menu:SetPoint("TOPLEFT", H, "BOTTOMLEFT")
+    menu:SetPoint("BOTTOMLEFT", MF, "BOTTOMLEFT")
+    menu:SetWidth(menuW)
+    for _, col in ipairs({ center, wide }) do
+        col:ClearAllPoints()
+        col:SetPoint("TOPLEFT", menu, "TOPRIGHT", GAP, 0)
+        col:SetPoint("BOTTOMLEFT", menu, "BOTTOMRIGHT", GAP, 0)
+    end
+    center:SetWidth(centerW)
+    wide:SetWidth(centerW + GAP + rightW)
+    right:ClearAllPoints()
+    right:SetPoint("TOPRIGHT", H, "BOTTOMRIGHT")
+    right:SetPoint("BOTTOMRIGHT", MF, "BOTTOMRIGHT")
+    right:SetWidth(rightW)
+    full:ClearAllPoints()
+    full:SetPoint("TOPLEFT", H, "BOTTOMLEFT")
+    full:SetPoint("BOTTOMRIGHT", MF, "BOTTOMRIGHT")
+    MF:SetWidth(menuW + GAP + centerW + GAP + rightW)
 end
 
 local function StyleFrame(MF, on)
-    panel = panel or ns.core:CreatePanel()
-    panel:Attach(MF)
-    panel:SetStyle(PanelStyle())
-    panel:SetTitleInsets(nil, -CLOSE_X + CLOSE_SIZE + 6)
-    panel:SetActive(on)
+    outer = outer or CreateOuter(MF)
+    StyleClose_anchor = outer
+    LayerOuter(MF)
+    outer:SetShown(on and MF:IsShown())
 
     for _, key in ipairs(SECTIONS) do
         local section = MF[key]
         if section then
-            local box = boxes[key] or ns.core:CreatePanel()
+            local box = boxes[key] or MakeBox(section)
             boxes[key] = box
-            box:Attach(section)
-            box:SetLevelOffset(1)
-            box:SetStyle(SectionStyle())
-            box:SetActive(on)
+            box:SetFrameLevel(math.max(0, section:GetFrameLevel() - 1))
+            box:SetShown(on)
         end
     end
+    if on then LayOutColumns(MF) else RestoreLayout(MF) end
     StyleClose(MF.Header and MF.Header.CloseButton, on)
 end
 
@@ -378,6 +490,10 @@ function ns.HookGuideMenu()
     end
     if gm.Update then hooksecurefunc(gm, "Update", StyleRows) end
     if ZGV.SetSkin then hooksecurefunc(ZGV, "SetSkin", StyleMenu) end
+    -- Direct calls (e.g. its menu opacity option) reset the column anchors.
+    if gm.ApplySkin then
+        hooksecurefunc(gm, "ApplySkin", function() if styled then StyleMenu() end end)
+    end
 end
 
 function ns.ApplyGuideMenu()
