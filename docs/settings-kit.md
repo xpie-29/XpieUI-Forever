@@ -101,5 +101,6 @@ win:Hint("A star puts that action on the map as a button of its own.")
 - **Icons:** every option has one, from Blizzard's `Interface\Icons`. Names
   this client lacks show the question mark and are listed by `/xui icons`.
 - **Action tiles:** later.
-- **Zygor guide menu:** still on the older Dialog-border look; it can move to
-  `Kit.Frame` later.
+- **Zygor guide menu:** on the kit too: `Kit.Frame` and title bar, `Kit.Tab`
+  tabs on a bronze rule, columns and Home widgets on bronze-edged faces
+  (the tile look), minimal check boxes in its options pages.
