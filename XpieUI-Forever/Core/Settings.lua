@@ -76,9 +76,17 @@ local function BuildTweaksTab(page)
     page:Header("Action Bars")
     page:Checkbox({
         label = "Bar Art On Every Bar", icon = "INV_Misc_Gear_02",
-        description = "Action bar 1's frame (not its gryphons) on every other action bar: the border behind the buttons, a divider between buttons and bar 1's button slots. Bar 1's own art is turned on or off in Edit Mode (Hide Bar Art).",
+        description = "Action bar 1's frame (not its gryphons) on every other horizontal action bar: the border behind the buttons, a divider between buttons and bar 1's button slots. Vertical bars keep their own look. Bar 1's own art is turned on or off in Edit Mode (Hide Bar Art).",
+        note = "Horizontal bars only",
         get = function() return XpieUIForeverDB.tweaks.barArt end,
         set = function(value) XpieUIForeverDB.tweaks.barArt = value and true or false; addon:SettingsChanged() end,
+    })
+    page:Header("Bag Bar")
+    page:Checkbox({
+        label = "Folding Bag Bar", icon = "INV_Misc_Bag_08",
+        description = "The bag bar without its bar art, just the bag slots. An arrow at its end (the buff frame's) folds it down to the backpack and keyring and opens it again. Edit Mode still places it.",
+        get = function() return XpieUIForeverDB.tweaks.bagBar end,
+        set = function(value) XpieUIForeverDB.tweaks.bagBar = value and true or false; addon:SettingsChanged() end,
     })
 end
 

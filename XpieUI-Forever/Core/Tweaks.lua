@@ -8,6 +8,8 @@
 -- the rested marker), so all of them are resized here. Edit Mode still places
 -- the bars; whenever the game sizes them again, the custom size goes back on.
 --
+-- Bag bar: see the section below.
+--
 -- Action bar art: bar 1's frame (not its gryphons) on every other action bar:
 -- the border art behind the buttons (a quarter turn on vertical bars), bar
 -- 1's three-slice dividers between buttons, and bar 1's button slot and icon
@@ -33,6 +35,8 @@ addon.defaults.tweaks = {
         { custom = false },
     },
     barArt = false,           -- action bar 1's frame on every other action bar
+    bagBar = false,           -- the bag bar without its art, folding to backpack and keyring
+    bagsFolded = true,
 }
 
 local CONTAINERS = { "MainStatusTrackingBarContainer", "SecondaryStatusTrackingBarContainer" }
@@ -290,7 +294,10 @@ local function ButtonArt(button, on)
     end
 end
 
+local VERTICAL = false   -- vertical bars: the turned art does not look right yet, left alone
+
 local function LayoutBarArt(bar, on)
+    on = on and (VERTICAL or bar.isHorizontal ~= false)
     local buttons = bar.actionButtons
     if type(buttons) ~= "table" then return end
     for _, button in ipairs(buttons) do ButtonArt(button, on) end
@@ -374,6 +381,140 @@ local function ApplyBarArt()
     end
 end
 
+-- ---------------------------------------------------------------------------
+-- Bag bar: no bar art (the border and dividers faded out, so the game's own
+-- updates can't bring them back), and a bag arrow (the buff frame's) that
+-- folds the bar down to the backpack and keyring. Folded: the cluster with
+-- the four bags and the reagent slot hidden, the keyring moved next to the
+-- backpack. Nothing here is protected, so the arrow works in combat too.
+-- ---------------------------------------------------------------------------
+local ARROW_ATLAS = "bag-arrow"   -- points right
+local ARROW_LONG, ARROW_SHORT = 16, 10
+local bagArrow
+local keyAnchor       -- the keyring's own anchor, while we've moved it
+
+local function BagsOn() return XpieUIForeverDB and XpieUIForeverDB.tweaks and XpieUIForeverDB.tweaks.bagBar end
+local function BagsFolded() return XpieUIForeverDB.tweaks.bagsFolded end
+
+-- The arrow's art pointing a way: "right", "left", "up" or "down".
+local function PointArrow(tex, way)
+    tex:SetAtlas(ARROW_ATLAS)
+    local info = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(ARROW_ATLAS)
+    local l, r, t, b = 0, 1, 0, 1
+    if info then l, r, t, b = info.leftTexCoord, info.rightTexCoord, info.topTexCoord, info.bottomTexCoord end
+    if way == "left" then
+        tex:SetTexCoord(r, t, r, b, l, t, l, b)
+    elseif way == "up" then
+        tex:SetTexCoord(r, t, l, t, r, b, l, b)
+    elseif way == "down" then
+        tex:SetTexCoord(l, b, r, b, l, t, r, t)
+    end
+    if way == "up" or way == "down" then
+        tex:SetSize(ARROW_LONG, ARROW_SHORT)
+    else
+        tex:SetSize(ARROW_SHORT, ARROW_LONG)
+    end
+end
+
+-- The bar's art: shown (1) or faded out (0).
+local function BagArt(alpha)
+    if BagsBar.BorderArt then BagsBar.BorderArt:SetAlpha(alpha) end
+    for _, child in ipairs({ BagsBar:GetChildren() }) do
+        if child.LeftEdge or child.TopEdge then child:SetAlpha(alpha) end
+    end
+end
+
+local function OPPOSITE(way)
+    return ({ up = "down", down = "up", left = "right", right = "left" })[way]
+end
+
+local ApplyBags
+
+local function MakeArrow()
+    local b = CreateFrame("Button", nil, BagsBar)
+    b:SetSize(ARROW_LONG, ARROW_LONG)
+    b.art = b:CreateTexture(nil, "ARTWORK")
+    b.art:SetPoint("CENTER")
+    b.glow = b:CreateTexture(nil, "HIGHLIGHT")
+    b.glow:SetPoint("CENTER")
+    b.glow:SetBlendMode("ADD")
+    b.glow:SetAlpha(0.5)
+    b:SetScript("OnClick", function()
+        XpieUIForeverDB.tweaks.bagsFolded = not BagsFolded()
+        if SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON then PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON) end
+        ApplyBags()
+    end)
+    b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText(BagsFolded() and "Show Bags" or "Hide Bags")
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return b
+end
+
+ApplyBags = function()
+    local bar, pack, keys = BagsBar, MainMenuBarBackpackButton, KeyRingButton
+    local cluster = BagSlotCluster
+    if not (bar and pack and cluster) then return end
+    local on = BagsOn()
+    if not on then
+        if bagArrow then bagArrow:Hide() end
+        BagArt(1)
+        if not cluster:IsShown() then cluster:Show() end
+        if keyAnchor and keys then
+            keys:ClearAllPoints()
+            keys:SetPoint(unpack(keyAnchor))
+            keyAnchor = nil
+        end
+        return
+    end
+    BagArt(0)
+    local folded = BagsFolded()
+    cluster:SetShown(not folded)
+
+    -- the keyring: next to the backpack while folded, back in its place open
+    if keys then
+        if folded then
+            local p, rel, rp, x, y = keys:GetPoint(1)
+            if rel and rel ~= pack then
+                keyAnchor = { p, rel, rp, x, y }
+                keys:ClearAllPoints()
+                keys:SetPoint(p, pack, rp, x, y)
+            end
+        elseif keyAnchor then
+            keys:ClearAllPoints()
+            keys:SetPoint(unpack(keyAnchor))
+            keyAnchor = nil
+        end
+    end
+
+    -- the arrow at the bar's open end, pointing the way the bags open (or
+    -- back, while open)
+    bagArrow = bagArrow or MakeArrow()
+    local last = (keys and keys:IsShown()) and keys or pack
+    local grows
+    if bar.isHorizontal then
+        grows = (bar.IsDirectionLeft and bar:IsDirectionLeft()) and "left" or "right"
+    else
+        grows = (bar.IsDirectionUp and bar:IsDirectionUp()) and "up" or "down"
+    end
+    local way = folded and grows or OPPOSITE(grows)
+    PointArrow(bagArrow.art, way)
+    PointArrow(bagArrow.glow, way)
+    bagArrow:ClearAllPoints()
+    if grows == "up" then
+        bagArrow:SetPoint("BOTTOM", last, "TOP", 0, 2)
+    elseif grows == "down" then
+        bagArrow:SetPoint("TOP", last, "BOTTOM", 0, -2)
+    elseif grows == "left" then
+        bagArrow:SetPoint("RIGHT", last, "LEFT", -2, 0)
+    else
+        bagArrow:SetPoint("LEFT", last, "RIGHT", 2, 0)
+    end
+    bagArrow:Show()
+end
+
 function addon:ApplyTweaks()
     if not XpieUIForeverDB or InCombatLockdown() then return end
     applying = true
@@ -381,6 +522,7 @@ function addon:ApplyTweaks()
         self:SafeCall(ApplyBar, i)
     end
     ApplyBarArt()
+    self:SafeCall(ApplyBags)
     applying = false
 end
 
@@ -393,7 +535,7 @@ local function Reapply()
         local db = BarDB(i)
         if (db and db.custom) or (state[i] and state[i].target) then any = true end
     end
-    if ArtOn() or next(saved) then any = true end
+    if ArtOn() or next(saved) or BagsOn() or (bagArrow and bagArrow:IsShown()) then any = true end
     if not any then return end
     pending = true
     C_Timer.After(0, function()
@@ -435,5 +577,11 @@ function addon:HookTweaks()
                 button:HookScript("OnHide", Reapply)
             end
         end
+    end
+    if BagsBar then
+        for _, method in ipairs({ "Layout", "UpdateSystem", "UpdateSystemSetting", "UpdateDividers" }) do
+            if type(BagsBar[method]) == "function" then hooksecurefunc(BagsBar, method, Reapply) end
+        end
+        if BagSlotCluster then BagSlotCluster:HookScript("OnShow", Reapply) end
     end
 end
