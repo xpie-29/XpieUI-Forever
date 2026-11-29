@@ -17,7 +17,9 @@ local WINDOWS = { "QuestFrame", "GossipFrame", "ItemTextFrame" }
 local API_VERSION = 1
 -- The row's right end and middle, from the window's top right: in the band
 -- between the title bar and the page, clear of the button in its corner.
-local ROW_RIGHT, ROW_Y = -48, -45
+-- ROW_Y: centred on the Azeroth's Compendium button in that corner (measured
+-- in game; -45 sat about 3px low).
+local ROW_RIGHT, ROW_Y = -48, -42
 
 local rows = {}          -- [window] = Spoken's row
 local extraHosts = {}    -- [frame] = place(rowFrame): other frames with a row (the small box)

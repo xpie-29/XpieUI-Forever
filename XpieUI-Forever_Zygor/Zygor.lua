@@ -1165,9 +1165,11 @@ function plugin:OnLogin()
 end
 
 function plugin:BuildSettings(page)
+    page:Tab("Look")
     page:Header("Style")
     page:Dropdown({
-        key = "style", label = "Style",
+        key = "style", label = "Style", icon = "INV_Shirt_GuildTabard_01",
+        description = "XpieUI: the native look below. Original: the addon's own look.",
         values = function()
             return {
                 { key = "xpieui",   label = "XpieUI" },
@@ -1178,14 +1180,15 @@ function plugin:BuildSettings(page)
     page:Note("XpieUI: Zygor's window in Blizzard's native style: native panel, gear and close buttons, tracker toolbar, chat-style tabs and a gold arrow. Original: Zygor's own look.")
 
     page:Header("XpieUI Style")
-    page:Checkbox({ key = "goldArrow", label = "Gold Waypoint Arrow", description = "Use the XpieUI gold arrowhead as Zygor's arrow skin (also selectable as \"XpieUI Gold\" in Zygor's own options). Off returns to your previous arrow." })
-    page:Slider({ key = "tabGlow", label = "Tab Glow", description = "Strength of the gold glow on the selected guide tab and on a tab under the mouse.", min = 0, max = 100, step = 5, format = "%d%%" })
-    page:Slider({ key = "stepAlpha", label = "Step Box Opacity", description = "Tint behind each guide step. Zygor's colours are kept (dark normal, green complete, red unavailable).", min = 0, max = 100, step = 5, format = "%d%%" })
+    page:Checkbox({ key = "goldArrow", label = "Gold Waypoint Arrow", icon = "Ability_Marksmanship", description = "Use the XpieUI gold arrowhead as Zygor's arrow skin (also selectable as \"XpieUI Gold\" in Zygor's own options). Off returns to your previous arrow." })
+    page:Slider({ key = "tabGlow", label = "Tab Glow", icon = "Spell_ChargePositive", description = "Strength of the gold glow on the selected guide tab and on a tab under the mouse.", min = 0, max = 100, step = 5, format = "%d%%" })
+    page:Slider({ key = "stepAlpha", label = "Step Box Opacity", icon = "INV_Misc_Note_02", description = "Tint behind each guide step. Zygor's colours are kept (dark normal, green complete, red unavailable).", min = 0, max = 100, step = 5, format = "%d%%" })
 
     page:Header("Step List")
-    page:Slider({ key = "listOpacity", label = "List Background", description = "How solid the step list's tooltip-style box is.", min = 0, max = 100, step = 5, format = "%d%%" })
-    page:Slider({ key = "listBorder", label = "List Border", description = "How visible the step list box's tooltip border is.", min = 0, max = 100, step = 5, format = "%d%%" })
+    page:Slider({ key = "listOpacity", label = "List Background", icon = "INV_Fabric_Linen_01", description = "How solid the step list's tooltip-style box is.", min = 0, max = 100, step = 5, format = "%d%%" })
+    page:Slider({ key = "listBorder", label = "List Border", icon = "INV_Shield_06", description = "How visible the step list box's tooltip border is.", min = 0, max = 100, step = 5, format = "%d%%" })
 
+    page:Tab("Panel")
     page:PanelStyle(function() return plugin.db.panel end, PANEL_DEFAULTS)
 end
 

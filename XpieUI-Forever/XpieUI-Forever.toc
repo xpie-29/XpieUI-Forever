@@ -13,5 +13,6 @@ Core\Core.lua
 Core\Plugins.lua
 Core\CameraRecovery.lua
 Core\Panels.lua
+Core\Kit.lua
 Core\Widgets.lua
 Core\Settings.lua

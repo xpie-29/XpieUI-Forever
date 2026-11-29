@@ -1,8 +1,9 @@
 -- Settings.lua  (XpieUI-Forever)
--- XpieUI's own settings window (/xui), built from Blizzard's native pieces so
--- it matches the HUD Edit Mode dialog: the gold-trimmed "Dialog" border, white
--- title, red close button, the Options inner frame, and Game Menu red buttons
--- for the page list on the left.
+-- XpieUI's own settings window (/xui), built from the settings kit (Kit.lua,
+-- docs/settings-kit.md): the world map's metal frame over Blizzard's rock
+-- background, the title in its title bar, the red close button, Game Menu
+-- red buttons for the page list on the left (a bronze rule beside them) and
+-- each page's tabs, sections and controls on the right.
 --
 -- Gamepad: the window reads the controller itself (EnableGamePadButton) and
 -- moves Blizzard's own gold arrow art between controls:
@@ -33,17 +34,14 @@ local SIDEBAR_PADDING = 12
 -- Main page row: check box with the module's title and description (on/off
 -- in the AddOns list), and its live status to the right of the title.
 local function ModuleRow(page, module)
-    local check = page:Checkbox({
+    page:Checkbox({
         label = module.title,
+        icon = module.icon,
         description = module.notes or "",
+        note = function() return addon:GetModuleStatus(module) end,
         get = function() return addon:IsModuleEnabled(module.name) end,
         set = function(value) addon:SetModuleEnabled(module.name, value) end,
     })
-    local status = page.content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    status:SetPoint("LEFT", check, "LEFT", 300, 0)
-    page.refreshers[#page.refreshers + 1] = function()
-        status:SetText(addon:GetModuleStatus(module))
-    end
 end
 
 local function BuildMainPage()
@@ -51,7 +49,7 @@ local function BuildMainPage()
         get = function(key) return XpieUIForeverDB[key] end,
         set = function(key, value) XpieUIForeverDB[key] = value; addon:SettingsChanged() end,
     })
-    page:Title("General  |cff808080" .. addon.version .. "|r",
+    page:Title("General",
         "Modules that make popular addons look like part of Blizzard's own interface. Each module that's on has its own page in the list on the left.")
 
     page:Header("Modules")
@@ -64,10 +62,9 @@ local function BuildMainPage()
         ModuleRow(page, module)
     end
 
-    -- Shown once a module was switched on or off; ReloadUI from a click is allowed.
+    -- Enabled once a module was switched on or off; ReloadUI from a click is allowed.
     local reload = page:Button("Reload UI", function() ReloadUI() end)
-    local reloadNote = page.content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    reloadNote:SetPoint("LEFT", reload, "RIGHT", 12, 0)
+    local reloadNote = page:Note("")
     page.refreshers[#page.refreshers + 1] = function()
         local needed = addon:NeedsReload()
         reload:SetEnabled(needed)
@@ -76,9 +73,9 @@ local function BuildMainPage()
     end
 
     page:Header("Commands")
-    page:Note("/xui opens this window. /xui status lists each module's state. /xui reset resets every setting (type it twice).")
+    page:Note("/xui opens this window. /xui status lists each module's state. /xui reset resets every setting (type it twice). /xui icons lists any settings icon this client hasn't got.")
     page:Header("Gamepad")
-    page:Note("Page list: D-pad up/down pick a page, A or D-pad right open it, B closes the window. On a page: D-pad up/down move, A changes the setting (on a dropdown it opens the list: up/down, A picks, B cancels), D-pad left/right change sliders and dropdowns, B (or D-pad left) goes back to the page list.")
+    page:Note("Page list: D-pad up/down pick a page, A or D-pad right open it, B closes the window. On a page: D-pad up/down move (a setting's explanation shows beside the window), A changes the setting (on a dropdown it opens the list: up/down, A picks, B cancels), D-pad left/right change sliders and dropdowns and switch tabs on the tab row, B (or D-pad left) goes back to the page list.")
     page:Finish()
     return page
 end
@@ -89,11 +86,7 @@ local function BuildPluginPage(plugin)
         set = function(key, value) plugin:SetOption(key, value) end,
     })
     page:Title(plugin.title)
-
-    local status = page:Note("")
-    page.refreshers[#page.refreshers + 1] = function()
-        status:SetText("Status: " .. addon:GetPluginStatus(plugin))
-    end
+    page:Status(function() return addon:GetPluginStatus(plugin) end)
 
     -- Settings that matter even while the plugin isn't running (the Quest
     -- module's choice of quest-window addon).
@@ -172,11 +165,34 @@ function addon:PointAt(target)
     if not pointer then return end
     if not target or not (window and window.usingPad) then
         pointer:Hide()
+        addon:HideFocusTip()
         return
     end
     pointer:ClearAllPoints()
     pointer:SetPoint("RIGHT", target, "LEFT", -12, 0)
     pointer:Show()
+end
+
+-- The focused setting's explanation, beside the window (the controller has
+-- no mouse-over to show it). Only while a controller drives the window.
+local focusTipOwner
+
+function addon:ShowFocusTip(tip)
+    if not (tip and window and window.usingPad and window:IsShown()) then
+        addon:HideFocusTip()
+        return
+    end
+    focusTipOwner = focusTipOwner or CreateFrame("Frame", nil, window)
+    GameTooltip:SetOwner(focusTipOwner, "ANCHOR_NONE")
+    GameTooltip:ClearAllPoints()
+    GameTooltip:SetPoint("TOPLEFT", window, "TOPRIGHT", 4, -30)
+    GameTooltip:AddLine(tip.title or "", addon.Kit.LIT[1], addon.Kit.LIT[2], 0)
+    if tip.text then GameTooltip:AddLine(tip.text, 1, 1, 1, true) end
+    GameTooltip:Show()
+end
+
+function addon:HideFocusTip()
+    if focusTipOwner and GameTooltip:IsOwned(focusTipOwner) then GameTooltip:Hide() end
 end
 
 -- ---------------------------------------------------------------------------
@@ -300,6 +316,7 @@ local function SetZone(zone)
         end
     end
     if window.zone == "list" then
+        addon:HideFocusTip()
         page:ReleaseTextFocus()
         page.focusIndex = nil
         addon:PointAt(entries[window.selected].button)
@@ -474,61 +491,54 @@ local function CreateWindow()
     frame:Hide()
     tinsert(UISpecialFrames, frame:GetName())   -- Esc closes it
 
-    -- Edit Mode's border: "Dialog" nine-slice (gold diamond metal) over 80% black.
-    local ok, border = pcall(CreateFrame, "Frame", nil, frame, "DialogBorderTranslucentTemplate")
-    if ok then
-        frame.Border = border
-    else
-        local backdrop = CreateFrame("Frame", nil, frame, "BackdropTemplate")
-        backdrop:SetAllPoints()
-        backdrop:SetBackdrop({
-            bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-            edgeSize = 16, insets = { left = 4, right = 4, top = 4, bottom = 4 },
-        })
-        backdrop:SetBackdropColor(0, 0, 0, 0.9)
-    end
+    -- The world map's metal frame and rock background; the title in its bar.
+    local titleH = addon.Kit.Frame(frame)
+    frame.titleHeight = titleH
+    -- Title and close button on their own layer above the frame art (the
+    -- nine-slice is a child frame, so it would draw over the window's own
+    -- regions); re-levelled whenever the window is raised.
+    local chrome = CreateFrame("Frame", nil, frame)
+    chrome:SetAllPoints()
+    local function Relevel() chrome:SetFrameLevel(frame:GetFrameLevel() + 20) end
+    Relevel()
+    frame:HookScript("OnShow", Relevel)
+    frame.Title = chrome:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    frame.Title:SetText(CATEGORY_NAME .. "  " .. addon.Kit.MUTED .. addon.version .. "|r")
 
-    frame.Title = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightLarge")
-    frame.Title:SetPoint("TOP", 0, -15)
-    frame.Title:SetText(CATEGORY_NAME)
-
-    -- Red close button (our own OnClick: no HideUIPanel).
-    local close = CreateFrame("Button", nil, frame, "UIPanelCloseButtonNoScripts")
-    close:SetPoint("TOPRIGHT", -4, -4)
+    -- Red close button (our own OnClick: no HideUIPanel), over everything,
+    -- a little easier to catch than it looks.
+    local close = CreateFrame("Button", nil, chrome, "UIPanelCloseButtonNoScripts")
+    close:SetHitRectInsets(-4, -4, -4, -4)
     close:SetScript("OnClick", function() frame:Hide() end)
     frame.CloseButton = close
+    if titleH > 0 then
+        frame.Title:SetPoint("TOP", 0, -4)
+        close:SetPoint("TOPRIGHT", 1, 0)
+    else
+        frame.Title:SetPoint("TOP", 0, -16)
+        close:SetPoint("TOPRIGHT", -4, -4)
+    end
 
     return frame
-end
-
--- Edit Mode's inner options frame (OptionsFrame nine-slice) around an area.
-local function AddInnerFrame(parent, area)
-    local inner = CreateFrame("Frame", nil, parent)
-    inner:SetPoint("TOPLEFT", area, "TOPLEFT", -8, 8)
-    inner:SetPoint("BOTTOMRIGHT", area, "BOTTOMRIGHT", 8, -8)
-    inner:SetFrameLevel(math.max(0, area:GetFrameLevel() - 1))
-    if NineSliceUtil and NineSliceUtil.GetLayout and NineSliceUtil.GetLayout("UniqueCornersLayout") then
-        pcall(NineSliceUtil.ApplyLayoutByName, inner, "UniqueCornersLayout", "OptionsFrame")
-    end
-    return inner
 end
 
 local function BuildWindow(pageList)
     window = CreateWindow()
 
-    -- Full height, like the settings area; buttons start at the top with the
-    -- same padding at the top and sides.
+    -- The page list down the left, a bronze rule, then the page.
+    local top = -(math.max(window.titleHeight, 20) + 10)
     local sidebar = CreateFrame("Frame", nil, window)
-    sidebar:SetPoint("TOPLEFT", 22, -52)
-    sidebar:SetPoint("BOTTOMLEFT", 22, 22)
+    sidebar:SetPoint("TOPLEFT", 10, top)
+    sidebar:SetPoint("BOTTOMLEFT", 10, 14)
     sidebar:SetWidth(SIDEBAR_WIDTH)
-    AddInnerFrame(window, sidebar)
+
+    local rule = addon.Kit.Rule(window, true)
+    rule:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", 10, 0)
+    rule:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMRIGHT", 10, 0)
 
     local host = CreateFrame("Frame", nil, window)
-    host:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", 28, 0)
-    host:SetPoint("BOTTOMRIGHT", -22, 22)
-    AddInnerFrame(window, host)
+    host:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", 24, -4)
+    host:SetPoint("BOTTOMRIGHT", -16, 14)
 
     entries = {}
     for index, item in ipairs(pageList) do
@@ -564,6 +574,7 @@ local function BuildWindow(pageList)
         self.repeatButton = nil
         choice:Hide()
         pointer:Hide()
+        addon:HideFocusTip()
     end)
     window:SetScript("OnGamePadButtonDown", Window_OnGamePadButtonDown)
     window:SetScript("OnGamePadButtonUp", Window_OnGamePadButtonUp)
