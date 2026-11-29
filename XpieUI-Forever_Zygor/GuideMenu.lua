@@ -3,8 +3,8 @@
 -- the XpieUI style only:
 --   * the XpieUI settings window's look: an outer Dialog frame over near-black,
 --     titled "Guide Menu", Blizzard's red close button in its corner
---   * the Home / Featured / Current / Recent tabs in Blizzard's chat-tab art
---     (like the guide viewer's tabs), gold text
+--   * the Home / Featured / Current / Recent tabs as the settings window's red
+--     buttons (normal, hover, pressed; the open tab highlighted) over the list
 --   * each section (left column, guide list, wide and full columns, details)
 --     in the settings' inner Options frame, columns spaced apart so content
 --     keeps clear of the borders; Zygor's backdrops and grey lines cleared,
@@ -30,29 +30,22 @@
 local _, ns = ...
 
 local MENU_TITLE = "Guide Menu"
-local TAB_FONT_SIZE = 14     -- Zygor's 16 in Open Sans; Blizzard's font reads larger
 local CLOSE_SIZE, CLOSE_X = 24, -4   -- the settings window's close button
 -- Layout, as in the XpieUI settings window: an outer Dialog frame, and an
 -- inner Options frame BOX px outside each column, so content keeps clear of
 -- the borders. The Options nine-slice draws its line ~10px inside its edge,
 -- so BOX 16 puts the line 6px outside the column; columns sit GAP apart.
 local OUTER_SIDE = 30        -- outer frame edge to the menu, sides and bottom
-local OUTER_TOP = 36         -- room for the title above the tabs
+local OUTER_TOP = 44         -- room for the title above the tabs
 local BOX = 16
 local GAP = 22
 local BG_ALPHA = 0.85        -- extra black under the Dialog frame's own 80%
 local BOX_LINE = 10          -- how far inside its edge the Options frame draws its line
--- Top tabs: the chat-tab art's full height, text padded both sides.
+-- Top tabs: the settings window's red buttons, in a row that spans the
+-- guide list's frame from line to line (so no tab crosses a gap).
 local TAB_ORDER = { "Home", "Featured", "Current", "Recent", "Suggested", "Options" }
-local TAB_HEIGHT = 32
-local TAB_PAD = 16
-local TAB_MIN_WIDTH = 64
-local TAB_GAP = 2
-local TAB_X = 4              -- first tab, in from the menu column's left edge
-local TAB_BOTTOM_TRIM = 4    -- matches the guide viewer's tab art trim (Zygor.lua)
-local TAB_DROP = 5           -- measured in game: the tabs' art sat this far above the line
-local TAB_TEXT_DROP = 5      -- text below the button's centre, into the tab shape
-                             -- (Blizzard's chat tabs: CENTER 0,-5)
+local TAB_HEIGHT = 36        -- the settings page buttons (the art has its own margin)
+local TAB_Y = BOX - BOX_LINE -- row bottom on the frame's top line
 local SECTIONS = { "MenuColumn", "CenterColumn", "WideColumn", "FullColumn", "RightColumn" }
 local OPTION_FONTS = { "ZygorFontDialog", "ZygorFontDialogGray", "ZygorFontDialogLarge", "ZygorFontDialogSmall" }
 
@@ -62,7 +55,7 @@ local outer                 -- the Dialog frame around the menu
 local boxes = {}            -- [section key] = inner Options frame
 local savedLayout = {}      -- [frame] = { points, width, height }: Zygor's layout
 local widgetBoxes = {}      -- [Home widget frame] = Options frame line
-local tabArt = {}           -- [tab button] = { bg, sel, hl, highlight = Zygor's SetHighlight }
+local redTabs = {}          -- [Zygor tab button] = our red button
 local closeArt              -- { art, glow, saved = { points, level, size } }
 local fontSaved = {}        -- [font string or font object] = { path, size, flags }
 
@@ -188,67 +181,68 @@ local function StyleClose(button, on)
 end
 
 -- ---------------------------------------------------------------------------
--- Top tabs: Blizzard's chat-tab art, as on the guide viewer's tabs. The
--- active tab (Zygor shows its underline, LeftDecor, on it) gets the gold
--- selected glow and full-strength text; the others 40% art, 60% text.
--- Zygor's hover recolours the text (SetHighlight, per tab); ours keeps gold.
+-- Top tabs: the settings window's red Game Menu buttons
+-- (MainMenuFrameButtonTemplate: its normal, hover and pressed art), one per
+-- Zygor tab, side by side over the guide list's frame. A click goes to
+-- Zygor's own tab; the open tab keeps the hover highlight, like the open page
+-- in the settings window. Zygor's tabs stay in place, invisible and
+-- click-through, while ours show (Zygor marks its open tab with LeftDecor).
 -- ---------------------------------------------------------------------------
 local function TabActive(button)
     return button.LeftDecor and button.LeftDecor:IsShown()
 end
 
-local function ColourTab(button, hover)
-    local r, g, b = NORMAL_FONT_COLOR:GetRGB()
-    button:SetTextColor(r, g, b, (TabActive(button) or hover) and 1 or 0.6)
-end
-
-local function StyleTab(button)
-    local skin = tabArt[button]
-    if not skin then
-        skin = {
-            bg  = ns.MakeTabTriple(button, "BG", "BACKGROUND", 6),
-            sel = ns.MakeTabTriple(button, "Selected", "BACKGROUND", 7, "ADD", true),
-            hl  = ns.MakeTabTriple(button, "Highlight", "HIGHLIGHT", 7, "ADD", true),
-            highlight = button.SetHighlight,
-        }
-        tabArt[button] = skin
-    end
-    skin.on = true
-    button.SetHighlight = function(self, tf, force)
-        if not force and self.isHighlightLocked then return end
-        ColourTab(self, tf)
-    end
-    if button.LeftDecor then button.LeftDecor:SetAlpha(0) end
-    for _, triple in ipairs({ skin.bg, skin.sel, skin.hl }) do ns.LayoutTabTriple(triple, button) end
-    local active = TabActive(button) and true or false
-    local glow = (ns.plugin.db.tabGlow or 25) / 100
-    ns.SetTripleShown(skin.bg, true, active and 1 or ns.TAB_INACTIVE_ALPHA)
-    ns.SetTripleShown(skin.sel, active, glow)
-    ns.SetTripleShown(skin.hl, true, glow)
-    if button.GetFontString and button:GetFontString() then
-        local fs = button:GetFontString()
-        local path, _, flags = fs:GetFont()
-        if IsZygorFont(path) and not fontSaved[fs] then fontSaved[fs] = { fs:GetFont() } end
-        fs:SetFont(STANDARD_TEXT_FONT, TAB_FONT_SIZE, flags or "")
-    end
-    ColourTab(button, false)
-end
-
-local function RestoreTab(button)
-    local skin = tabArt[button]
-    if not (skin and skin.on) then return end
-    skin.on = false
-    button.SetHighlight = skin.highlight
-    for _, triple in ipairs({ skin.bg, skin.sel, skin.hl }) do ns.SetTripleShown(triple, false) end
-    if button.LeftDecor then button.LeftDecor:SetAlpha(1) end
+local function MakeRedTab(ztab)
+    local parent = ztab:GetParent()
+    local ok, b = pcall(CreateFrame, "Button", nil, parent, "MainMenuFrameButtonTemplate")
+    if not ok then b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate") end
+    b:SetScript("OnClick", function()
+        if SOUNDKIT then PlaySound(SOUNDKIT.IG_MAINMENU_OPTION) end
+        ztab:Click()
+    end)
+    return b
 end
 
 local function StyleTabs(on)
     local MF = MainFrame()
-    local tabs = MF and MF.Header and MF.Header.Tabs
-    if not tabs then return end
-    for _, button in pairs(tabs) do
-        if on then StyleTab(button) else RestoreTab(button) end
+    local tabs, list = MF and MF.Header and MF.Header.Tabs, MF and MF.CenterColumn
+    if not (tabs and list) then return end
+    -- Shown tabs share the guide list frame's width, line to line.
+    local shown = {}
+    for _, key in ipairs(TAB_ORDER) do
+        if tabs[key] and tabs[key]:IsShown() then shown[#shown + 1] = tabs[key] end
+    end
+    local inset = BOX - BOX_LINE
+    local width = (list:GetWidth() + 2 * inset) / math.max(#shown, 1)
+    local prev
+    for _, key in ipairs(TAB_ORDER) do
+        local z = tabs[key]
+        local b = z and redTabs[z]
+        if z and on and not b then
+            b = MakeRedTab(z)
+            redTabs[z] = b
+        end
+        if b then
+            if on then
+                z:SetAlpha(0)
+                z:EnableMouse(false)
+                b:SetText(z:GetText() or key)
+                b:SetSize(width, TAB_HEIGHT)
+                b:ClearAllPoints()
+                if prev then
+                    b:SetPoint("LEFT", prev, "RIGHT")
+                else
+                    b:SetPoint("BOTTOMLEFT", list, "TOPLEFT", -inset, TAB_Y)
+                end
+                b:SetShown(z:IsShown())
+                if z:IsShown() then prev = b end
+                if TabActive(z) then b:LockHighlight() else b:UnlockHighlight() end
+            else
+                b:Hide()
+                z:SetAlpha(1)
+                z:EnableMouse(true)
+            end
+        end
     end
 end
 
@@ -401,44 +395,9 @@ local function LayOutColumns(MF)
     MF:SetWidth(menuW + GAP + centerW + GAP + rightW)
 end
 
--- Top tabs at the full chat-tab art height, as wide as their text plus
--- padding, side by side, sitting on the menu column frame's top line (the
--- line is BOX - BOX_LINE above the column; the art's bottom is
--- TAB_BOTTOM_TRIM above the button's).
-local function LayOutTabs(MF)
-    local tabs, menu = MF.Header and MF.Header.Tabs, MF.MenuColumn
-    if not (tabs and menu) then return end
-    local prev
-    for _, key in ipairs(TAB_ORDER) do
-        local b = tabs[key]
-        if b then
-            SaveLayout(b)
-            local fs = b.GetFontString and b:GetFontString()
-            local textW = fs and fs:GetStringWidth() or 0
-            b:SetSize(math.max(textW + 2 * TAB_PAD, TAB_MIN_WIDTH), TAB_HEIGHT)
-            if fs then
-                SaveLayout(fs, true)
-                fs:ClearAllPoints()
-                fs:SetPoint("CENTER", b, "CENTER", 0, -TAB_TEXT_DROP)
-            end
-            b:ClearAllPoints()
-            if prev then
-                b:SetPoint("BOTTOMLEFT", prev, "BOTTOMRIGHT", TAB_GAP, 0)
-            else
-                b:SetPoint("BOTTOMLEFT", menu, "TOPLEFT", TAB_X, BOX - BOX_LINE - TAB_BOTTOM_TRIM - TAB_DROP)
-            end
-            if b:IsShown() then prev = b end
-            local skin = tabArt[b]
-            if skin then
-                for _, triple in ipairs({ skin.bg, skin.sel, skin.hl }) do ns.LayoutTabTriple(triple, b) end
-            end
-        end
-    end
-end
-
 -- Home widgets: Zygor's grey backdrop removed (SetBackdrop(nil); its hover
--- recolouring then has nothing to colour), an Options frame line on each
--- widget's edge instead, and the widget's title gold. Zygor's own skin pass
+-- recolouring then has nothing to colour), an Options frame line 6px
+-- outside each widget instead (as on the columns), and the widget's title gold. Zygor's own skin pass
 -- (Widgets:ApplySkin) puts the backdrop back for Original.
 local function WidgetFrames()
     local W = _G.ZGV and _G.ZGV.Widgets
@@ -461,7 +420,7 @@ local function StyleWidgets(on)
         end
         local box = widgetBoxes[frame]
         if on and not box then
-            box = MakeBox(frame, BOX_LINE)
+            box = MakeBox(frame, BOX)
             widgetBoxes[frame] = box
         end
         if box then
@@ -532,7 +491,6 @@ local function StyleMenu()
         StyleFrame(MF, true)
         ClearZygorChrome(MF)
         StyleTabs(true)
-        LayOutTabs(MF)
         StyleImages(true)
         NativeFontsIn(MF)
         ApplyOptionFonts()
@@ -573,7 +531,6 @@ function ns.HookGuideMenu()
         hooksecurefunc(gm, "Open", function()
             if styled then
                 StyleTabs(true)
-                LayOutTabs(MainFrame())
                 NativeFontsIn(MainFrame())
             end
         end)
