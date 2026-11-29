@@ -7,6 +7,14 @@
 -- container, each bar inside it 3px smaller, the dividers spaced along it,
 -- the rested marker), so all of them are resized here. Edit Mode still places
 -- the bars; whenever the game sizes them again, the custom size goes back on.
+--
+-- Action bar art: bar 1's frame (not its gryphons) on every other action bar:
+-- the border art behind the buttons (a quarter turn on vertical bars), bar
+-- 1's three-slice dividers between buttons, and bar 1's button slot and icon
+-- frame. The border and dividers are our own textures on our own frame (a
+-- child of the bar, so it shows and hides with it); on the buttons only their
+-- textures change (atlas, size, shown), never the protected buttons
+-- themselves, and only out of combat.
 -- On the game's frames only frame methods (sizes, points) and one getter (the
 -- Edit Mode width setting) are used; none of their Lua is written, so Edit
 -- Mode isn't tainted. The game's own size is the one it last set: whenever the
@@ -17,12 +25,14 @@ local _, addon = ...
 local BAR_INSET = 3          -- each bar is the container less 3px each way
 local BAR_X, BAR_Y = 1, 2    -- and sits 1px in, 2px up
 local DIVIDER_H, NATIVE_H = 10, 17
+local FEWER_BELOW = 50       -- under this width (%), every other divider: 10 segments, not 20
 
 addon.defaults.tweaks = {
     statusBars = {
         { custom = false },   -- width (% of the full bar) and height: nil = the game's
         { custom = false },
     },
+    barArt = false,           -- action bar 1's frame on every other action bar
 }
 
 local CONTAINERS = { "MainStatusTrackingBarContainer", "SecondaryStatusTrackingBarContainer" }
@@ -74,8 +84,9 @@ end
 
 local function IsDivider(child) return child.BarDividerTexture ~= nil end
 
--- Every part of one container to width w, height h.
-local function Resize(c, w, h)
+-- Every part of one container to width w, height h; fewer = every other
+-- divider only. s keeps the dividers we hid, to show them again.
+local function Resize(c, w, h, fewer, s)
     if math.abs(c:GetWidth() - w) > 0.05 or math.abs(c:GetHeight() - h) > 0.05 then
         c:SetSize(w, h)
     end
@@ -83,7 +94,7 @@ local function Resize(c, w, h)
     local dividers = {}
     for _, child in ipairs({ c:GetChildren() }) do
         if IsDivider(child) then
-            if child:IsShown() then dividers[#dividers + 1] = child end
+            if child:IsShown() or s.hidden[child] then dividers[#dividers + 1] = child end
         elseif child.StatusBar then
             local oldW = child:GetWidth()
             child:ClearAllPoints()
@@ -104,15 +115,24 @@ local function Resize(c, w, h)
             if fill then fill:SetHeight(math.max(1, bh * 11 / 14)) end
         end
     end
-    -- dividers evenly along the bar, as many as the game shows
-    table.sort(dividers, function(a, b)
-        local _, _, _, ax = a:GetPoint(1)
-        local _, _, _, bx = b:GetPoint(1)
-        return (ax or 0) < (bx or 0)
-    end)
-    local n = #dividers
-    local dh = math.max(2, math.floor(h * DIVIDER_H / NATIVE_H + 0.5))
+    -- dividers evenly along the bar: as many as the game shows, or every
+    -- other one (any order will do: they all look alike)
+    local kept = {}
     for k, d in ipairs(dividers) do
+        if fewer and k % 2 == 1 then
+            d:Hide()
+            s.hidden[d] = true
+        else
+            if s.hidden[d] then
+                s.hidden[d] = nil
+                d:Show()
+            end
+            kept[#kept + 1] = d
+        end
+    end
+    local n = #kept
+    local dh = math.max(2, math.floor(h * DIVIDER_H / NATIVE_H + 0.5))
+    for k, d in ipairs(kept) do
         d:ClearAllPoints()
         d:SetPoint("LEFT", c, "LEFT", w * k / (n + 1), 0)
         d:SetHeight(dh)
@@ -125,14 +145,198 @@ local function ApplyBar(i)
     if not (c and db) then return end
     local w, h = NaturalSize(i, c)
     local s = state[i]
+    s.hidden = s.hidden or {}
     if db.custom then
         local pct, height = addon:GetStatusBarSize(i)
         local tw = w * 100 / EditModePercent(c) * pct / 100
         s.target = { tw, height }
-        Resize(c, tw, height)
+        Resize(c, tw, height, pct < FEWER_BELOW, s)
     elseif s.target then
         s.target = nil
-        Resize(c, w, h)
+        Resize(c, w, h, false, s)
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- Action bar art
+-- ---------------------------------------------------------------------------
+local ART_BARS = { "MultiBarBottomLeft", "MultiBarBottomRight", "MultiBarRight", "MultiBarLeft",
+    "MultiBar5", "MultiBar6", "MultiBar7" }
+local FRAME_ATLAS = "UI-HUD-ActionBar-Frame"
+local DIV_TOP = "UI-HUD-ActionBar-Frame-Divider-ThreeSlice-EdgeTop"
+local DIV_BOTTOM = "UI-HUD-ActionBar-Frame-Divider-ThreeSlice-EdgeBottom"
+local DIV_CENTER = "!UI-HUD-ActionBar-Frame-Divider-ThreeSlice-Center"
+local DIV_W, DIV_EDGE, DIV_IN = 12, 15, 5   -- bar 1's: 12 wide, 15px caps, 5px over the next button
+local SLOT_FRAME, SLOT_DOWN = "UI-HUD-ActionBar-IconFrame", "UI-HUD-ActionBar-IconFrame-Down"
+local SLOT_W, SLOT_H = 46, 45
+
+local art = {}       -- [bar] = { frame, border, dividers = { { a, b, center }, ... } }
+local saved = {}     -- [button] = the game's own button art, to put back
+
+local function ArtOn() return XpieUIForeverDB and XpieUIForeverDB.tweaks and XpieUIForeverDB.tweaks.barArt end
+
+-- An atlas a quarter turn round: the art's top edge on the region's right.
+local function SetAtlasTurned(tex, atlas)
+    local info = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas)
+    local file = info and (info.file or info.filename)
+    if not file then
+        tex:SetAtlas(atlas)
+        return
+    end
+    tex:SetTexture(file)
+    local l, r, t, b = info.leftTexCoord, info.rightTexCoord, info.topTexCoord, info.bottomTexCoord
+    tex:SetTexCoord(l, b, r, b, l, t, r, t)
+end
+
+local function SetArt(tex, atlas, turned)
+    if turned then SetAtlasTurned(tex, atlas) else tex:SetAtlas(atlas) end
+end
+
+local function Divider(a, k)
+    local d = a.dividers[k]
+    if not d then
+        d = {
+            a = a.frame:CreateTexture(nil, "BORDER"),
+            b = a.frame:CreateTexture(nil, "BORDER"),
+            center = a.frame:CreateTexture(nil, "BORDER"),
+        }
+        a.dividers[k] = d
+    end
+    return d
+end
+
+-- A divider before button b: upright between buttons side by side, lying
+-- down between buttons one above the other.
+local function PlaceDivider(d, b, upright)
+    for _, t in pairs(d) do
+        t:ClearAllPoints()
+        t:Show()
+    end
+    if upright then
+        SetArt(d.a, DIV_TOP, false)
+        SetArt(d.b, DIV_BOTTOM, false)
+        SetArt(d.center, DIV_CENTER, false)
+        d.a:SetSize(DIV_W, DIV_EDGE)
+        d.a:SetPoint("TOPRIGHT", b, "TOPLEFT", DIV_IN, 0)
+        d.b:SetSize(DIV_W, DIV_EDGE)
+        d.b:SetPoint("BOTTOMRIGHT", b, "BOTTOMLEFT", DIV_IN, 0)
+        d.center:SetPoint("TOPLEFT", d.a, "BOTTOMLEFT")
+        d.center:SetPoint("BOTTOMRIGHT", d.b, "TOPRIGHT")
+    else
+        -- turned: the top cap on the right, the bottom cap on the left
+        SetArt(d.a, DIV_TOP, true)
+        SetArt(d.b, DIV_BOTTOM, true)
+        SetArt(d.center, DIV_CENTER, true)
+        d.a:SetSize(DIV_EDGE, DIV_W)
+        d.a:SetPoint("BOTTOMRIGHT", b, "TOPRIGHT", 0, -DIV_IN)
+        d.b:SetSize(DIV_EDGE, DIV_W)
+        d.b:SetPoint("BOTTOMLEFT", b, "TOPLEFT", 0, -DIV_IN)
+        d.center:SetPoint("TOPLEFT", d.b, "TOPRIGHT")
+        d.center:SetPoint("BOTTOMRIGHT", d.a, "BOTTOMLEFT")
+    end
+end
+
+local function HideDivider(d)
+    for _, t in pairs(d) do t:Hide() end
+end
+
+-- One button: bar 1's slot and icon frame, or the game's own art back.
+local function ButtonArt(button, on)
+    local normal = button.GetNormalTexture and button:GetNormalTexture()
+    local pushed = button.GetPushedTexture and button:GetPushedTexture()
+    if not (normal and button.SlotArt and button.SlotBackground) then return end
+    if on then
+        if not saved[button] then
+            local nw, nh = normal:GetSize()
+            local s = {
+                normal = { normal:GetAtlas(), nw, nh },
+                slotArt = button.SlotArt:IsShown(),
+                slotBackground = button.SlotBackground:IsShown(),
+            }
+            if pushed then
+                local pw, ph = pushed:GetSize()
+                s.pushed = { pushed:GetAtlas(), pw, ph }
+            end
+            saved[button] = s
+        end
+        button.SlotArt:Show()
+        button.SlotBackground:Hide()
+        normal:SetAtlas(SLOT_FRAME)
+        normal:SetSize(SLOT_W, SLOT_H)
+        if pushed then
+            pushed:SetAtlas(SLOT_DOWN)
+            pushed:SetSize(SLOT_W, SLOT_H)
+        end
+    elseif saved[button] then
+        local s = saved[button]
+        saved[button] = nil
+        button.SlotArt:SetShown(s.slotArt)
+        button.SlotBackground:SetShown(s.slotBackground)
+        if s.normal[1] then normal:SetAtlas(s.normal[1]) end
+        normal:SetSize(s.normal[2], s.normal[3])
+        if pushed and s.pushed then
+            if s.pushed[1] then pushed:SetAtlas(s.pushed[1]) end
+            pushed:SetSize(s.pushed[2], s.pushed[3])
+        end
+    end
+end
+
+local function LayoutBarArt(bar, on)
+    local buttons = bar.actionButtons
+    if type(buttons) ~= "table" then return end
+    for _, button in ipairs(buttons) do ButtonArt(button, on) end
+    local a = art[bar]
+    if not on then
+        if a then a.frame:Hide() end
+        return
+    end
+    if not a then
+        a = { frame = CreateFrame("Frame", nil, bar), dividers = {} }
+        a.frame:SetAllPoints(bar)
+        a.border = a.frame:CreateTexture(nil, "BACKGROUND")
+        art[bar] = a
+    end
+    a.frame:SetFrameLevel(bar:GetFrameLevel())
+    a.frame:Show()
+
+    -- the border: bar 1's offsets round the bar (turned with it)
+    local horizontal = bar.isHorizontal ~= false
+    a.border:ClearAllPoints()
+    SetArt(a.border, FRAME_ATLAS, not horizontal)
+    if horizontal then
+        a.border:SetPoint("TOPLEFT", bar, "TOPLEFT", -6, 6)
+        a.border:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 4, -5)
+    else
+        a.border:SetPoint("TOPLEFT", bar, "TOPLEFT", -5, 6)
+        a.border:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 6, -4)
+    end
+
+    -- the dividers: between each shown button and the one before it, when
+    -- they're side by side (or one under the other) in the same row
+    local k, px, py = 0, nil, nil
+    for _, button in ipairs(buttons) do
+        local x, y
+        if button:IsShown() then x, y = button:GetCenter() end
+        if x then
+            if px then
+                local upright = math.abs(y - py) < 2 and x > px
+                local lying = math.abs(x - px) < 2 and y < py
+                if upright or lying then
+                    k = k + 1
+                    PlaceDivider(Divider(a, k), button, upright)
+                end
+            end
+            px, py = x, y
+        end
+    end
+    for i = k + 1, #a.dividers do HideDivider(a.dividers[i]) end
+end
+
+local function ApplyBarArt()
+    local on = ArtOn() and true or false
+    for _, name in ipairs(ART_BARS) do
+        local bar = _G[name]
+        if bar then addon:SafeCall(LayoutBarArt, bar, on) end
     end
 end
 
@@ -142,6 +346,7 @@ function addon:ApplyTweaks()
     for i = 1, #CONTAINERS do
         self:SafeCall(ApplyBar, i)
     end
+    ApplyBarArt()
     applying = false
 end
 
@@ -154,6 +359,7 @@ local function Reapply()
         local db = BarDB(i)
         if (db and db.custom) or (state[i] and state[i].target) then any = true end
     end
+    if ArtOn() or next(saved) then any = true end
     if not any then return end
     pending = true
     C_Timer.After(0, function()
@@ -178,6 +384,22 @@ function addon:HookTweaks()
                 if type(c[method]) == "function" then hooksecurefunc(c, method, Reapply) end
             end
             c:HookScript("OnSizeChanged", Reapply)
+        end
+    end
+    for _, name in ipairs(ART_BARS) do
+        local bar = _G[name]
+        if bar then
+            for _, method in ipairs({ "UpdateSystem", "UpdateSystemSetting", "UpdateGridLayout",
+                    "RefreshGridLayout", "UpdateShownButtons", "RefreshBarArt" }) do
+                if type(bar[method]) == "function" then hooksecurefunc(bar, method, Reapply) end
+            end
+            bar:HookScript("OnSizeChanged", Reapply)
+            for _, button in ipairs(type(bar.actionButtons) == "table" and bar.actionButtons or {}) do
+                -- the game set its own button art again: ours back (next frame)
+                if type(button.UpdateButtonArt) == "function" then hooksecurefunc(button, "UpdateButtonArt", Reapply) end
+                button:HookScript("OnShow", Reapply)
+                button:HookScript("OnHide", Reapply)
+            end
         end
     end
 end

@@ -57,7 +57,7 @@ local function StatusBarSection(page, i)
     })
     page:Slider({
         label = "Width", icon = "Ability_Warrior_Charge", min = 10, max = 130, step = 1, format = "%d%%",
-        description = "Of the full-width bar, as Edit Mode counts it (Edit Mode: 50 to 130% in 5% steps). Used while Custom Size is on.",
+        description = "Of the full-width bar, as Edit Mode counts it (Edit Mode: 50 to 130% in 5% steps). Under 50% the bar has 10 segments instead of 20. Used while Custom Size is on.",
         get = function() return (addon:GetStatusBarSize(i)) end,
         set = function(value) DB().width = value; Changed() end,
     })
@@ -73,6 +73,13 @@ local function BuildTweaksTab(page)
     page:Tab("Tweaks")
     StatusBarSection(page, 1)
     StatusBarSection(page, 2)
+    page:Header("Action Bars")
+    page:Checkbox({
+        label = "Bar Art On Every Bar", icon = "INV_Misc_Gear_02",
+        description = "Action bar 1's frame (not its gryphons) on every other action bar: the border behind the buttons, a divider between buttons and bar 1's button slots. Bar 1's own art is turned on or off in Edit Mode (Hide Bar Art).",
+        get = function() return XpieUIForeverDB.tweaks.barArt end,
+        set = function(value) XpieUIForeverDB.tweaks.barArt = value and true or false; addon:SettingsChanged() end,
+    })
 end
 
 local function BuildMainPage()
