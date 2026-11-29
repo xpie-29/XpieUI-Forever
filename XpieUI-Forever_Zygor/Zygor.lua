@@ -31,7 +31,7 @@
 -- Zygor's files have run, before Zygor builds its window (that happens after
 -- login, in Zygor's own startup thread, so Apply also retries after login).
 
-local addonName = ...
+local addonName, ns = ...
 local core = XpieUI
 
 local TARGET = "ZygorGuidesViewerForever"
@@ -1040,7 +1040,17 @@ function plugin:Apply()
         self.listBox:SetStyle(ListStyle())
         self.listBox:SetActive(XpieStyle())
     end
+
+    -- Zygor's guide menu (GuideMenu.lua in this module).
+    if ns.ApplyGuideMenu then core:SafeCall(ns.ApplyGuideMenu) end
 end
+
+-- Shared with GuideMenu.lua.
+ns.plugin, ns.core = plugin, core
+ns.XpieStyle = XpieStyle
+ns.ListStyle = ListStyle
+ns.MakeTabTriple, ns.LayoutTabTriple, ns.SetTripleShown = MakeTabTriple, LayoutTabTriple, SetTripleShown
+ns.TAB_INACTIVE_ALPHA = TAB_INACTIVE_ALPHA
 
 -- Zygor's files have run (ZGV exists), its window isn't built yet: switch the
 -- font now so the guide draws in Blizzard's font from the start.
@@ -1059,6 +1069,7 @@ function plugin:OnTargetLoaded()
     RegisterArrowSkin()
     HookStepMixin()
     ApplyFont()
+    if ns.HookGuideMenu then core:SafeCall(ns.HookGuideMenu) end
 end
 
 -- ---------------------------------------------------------------------------
