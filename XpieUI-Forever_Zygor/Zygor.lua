@@ -1043,6 +1043,8 @@ function plugin:Apply()
 
     -- Zygor's guide menu (GuideMenu.lua in this module).
     if ns.ApplyGuideMenu then core:SafeCall(ns.ApplyGuideMenu) end
+    -- Zygor's world map button (MapButton.lua).
+    if ns.ApplyMapButton then core:SafeCall(ns.ApplyMapButton) end
 end
 
 -- Shared with GuideMenu.lua.
@@ -1070,6 +1072,7 @@ function plugin:OnTargetLoaded()
     HookStepMixin()
     ApplyFont()
     if ns.HookGuideMenu then core:SafeCall(ns.HookGuideMenu) end
+    if ns.HookMapButton then core:SafeCall(ns.HookMapButton) end
 end
 
 -- ---------------------------------------------------------------------------
