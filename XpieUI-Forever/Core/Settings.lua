@@ -44,6 +44,59 @@ local function ModuleRow(page, module)
     })
 end
 
+-- Tweaks tab: small changes to the game's own UI (Tweaks.lua).
+local function StatusBarSection(page, i)
+    local function DB() return XpieUIForeverDB.tweaks.statusBars[i] end
+    local function Changed() addon:SettingsChanged() end
+    page:Header("Status Bar " .. i)
+    page:Checkbox({
+        label = "Custom Size", icon = "Trade_Engineering",
+        description = "Status Bar " .. i .. " in Edit Mode (XP, reputation and the like, whichever the game shows there) at the width and height below, with the game's own art. Edit Mode still places it. Off: back to Edit Mode's size.",
+        get = function() return DB().custom end,
+        set = function(value) DB().custom = value and true or false; Changed() end,
+    })
+    page:Slider({
+        label = "Width", icon = "Ability_Warrior_Charge", min = 10, max = 130, step = 1, format = "%d%%",
+        description = "Of the full-width bar, as Edit Mode counts it (Edit Mode: 50 to 130% in 5% steps). Under 50% the bar has 10 segments instead of 20. Used while Custom Size is on.",
+        get = function() return (addon:GetStatusBarSize(i)) end,
+        set = function(value) DB().width = value; Changed() end,
+    })
+    page:Slider({
+        label = "Height", icon = "Spell_Nature_Earthquake", min = 4, max = 40, step = 1, format = "%d px",
+        description = "The game's bars are 17 high. Used while Custom Size is on.",
+        get = function() return select(2, addon:GetStatusBarSize(i)) end,
+        set = function(value) DB().height = value; Changed() end,
+    })
+end
+
+local function BuildTweaksTab(page)
+    page:Tab("Tweaks")
+    StatusBarSection(page, 1)
+    StatusBarSection(page, 2)
+    page:Header("Action Bars")
+    page:Checkbox({
+        label = "Bar Art On Every Bar", icon = "INV_Misc_Gear_02",
+        description = "Action bar 1's frame (not its gryphons) on every other horizontal action bar: the border behind the buttons, a divider between buttons and bar 1's button slots. Vertical bars keep their own look. Bar 1's own art is turned on or off in Edit Mode (Hide Bar Art).",
+        note = "Horizontal bars only",
+        get = function() return XpieUIForeverDB.tweaks.barArt end,
+        set = function(value) XpieUIForeverDB.tweaks.barArt = value and true or false; addon:SettingsChanged() end,
+    })
+    page:Header("Bag Bar")
+    page:Checkbox({
+        label = "Folding Bag Bar", icon = "INV_Misc_Bag_08",
+        description = "The bag bar without its bar art, just the bag slots. An arrow at its end (the buff frame's) folds it down to the backpack and keyring and opens it again. Edit Mode still places it.",
+        get = function() return XpieUIForeverDB.tweaks.bagBar end,
+        set = function(value) XpieUIForeverDB.tweaks.bagBar = value and true or false; addon:SettingsChanged() end,
+    })
+    page:Header("Addon Buttons")
+    page:Checkbox({
+        label = "Addon Button Drawer", icon = "INV_Box_02",
+        description = "A micro menu button left of the micro menu (a chest) that opens a drawer of your addons' minimap buttons, each drawn as a micro menu button. Off puts every button back on the minimap.",
+        get = function() return XpieUIForeverDB.tweaks.addonDrawer end,
+        set = function(value) XpieUIForeverDB.tweaks.addonDrawer = value and true or false; addon:SettingsChanged() end,
+    })
+end
+
 local function BuildMainPage()
     local page = addon:NewSettingsPage({
         get = function(key) return XpieUIForeverDB[key] end,
@@ -52,6 +105,7 @@ local function BuildMainPage()
     page:Title("General",
         "Modules that make popular addons look like part of Blizzard's own interface. Each module that's on has its own page in the list on the left.")
 
+    page:Tab("General")
     page:Header("Modules")
     page:Note("Each module is its own addon, listed under XpieUI-Forever in the AddOns list. These switches turn them on or off there, for every character. A module only runs when the addon it styles is loaded. Turning one on or off takes a reload.")
     local modules = addon:GetModules()
@@ -76,6 +130,7 @@ local function BuildMainPage()
     page:Note("/xui opens this window. /xui status lists each module's state. /xui reset resets every setting (type it twice). /xui icons lists any settings icon this client hasn't got.")
     page:Header("Gamepad")
     page:Note("Page list: D-pad up/down pick a page, A or D-pad right open it, B closes the window. On a page: D-pad up/down move (a setting's explanation shows beside the window), A changes the setting (on a dropdown it opens the list: up/down, A picks, B cancels), D-pad left/right change sliders and dropdowns and switch tabs on the tab row, B (or D-pad left) goes back to the page list.")
+    BuildTweaksTab(page)
     page:Finish()
     return page
 end
