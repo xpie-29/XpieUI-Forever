@@ -481,6 +481,167 @@ local function ShowZygorChrome(MF)
     end
 end
 
+-- ---------------------------------------------------------------------------
+-- Options pages (Zygor's AceGUI-3.0-Z widgets): the XpieUI settings
+-- window's controls.
+--   check boxes  Blizzard's UI-CheckBox art: Zygor's widgets draw it
+--                themselves when its skin's StyleAceGUI is off, so
+--                ZGV.UI.SkinData answers false for that one key while our
+--                style is on (the widgets read it each time they skin)
+--   sliders      Blizzard's minimal slider (MinimalSliderTemplate art: bar
+--                ends, middle, diamond thumb)
+--   dropdowns    Blizzard's dropdown (common-dropdown-textholder, gold
+--                common-dropdown-a-button arrow with hover / pressed art)
+-- Widgets are pooled; each is styled when it's handed out (OnAcquire) and
+-- when it re-skins. A widget handed out before a style switch catches up the
+-- next time Zygor opens the page.
+-- ---------------------------------------------------------------------------
+local SLIDER_ATLAS = { left = "Minimal_SliderBar_Left", middle = "Minimal_SliderBar_Middle",
+                       right = "Minimal_SliderBar_Right", thumb = "Minimal_SliderBar_Button" }
+local DROPDOWN_BG = "common-dropdown-textholder"
+local DROPDOWN_ARROW = "common-dropdown-a-button"
+local sliderArt = {}        -- [slider frame] = { left, middle, right, thumb }
+local dropdownArt = {}      -- [dropdown widget] = { bg, arrow, textPoints, Update }
+
+local function AtlasExists(name)
+    return C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(name) ~= nil
+end
+
+local function StyleSlider(widget)
+    local s = widget.slider
+    if not s then return end
+    local art = sliderArt[s]
+    if styled and AtlasExists(SLIDER_ATLAS.thumb) then
+        if not art then
+            art = {}
+            art.left = s:CreateTexture(nil, "BACKGROUND")
+            art.left:SetAtlas(SLIDER_ATLAS.left, true)
+            art.left:SetPoint("LEFT")
+            art.right = s:CreateTexture(nil, "BACKGROUND")
+            art.right:SetAtlas(SLIDER_ATLAS.right, true)
+            art.right:SetPoint("RIGHT")
+            art.middle = s:CreateTexture(nil, "BACKGROUND")
+            art.middle:SetAtlas(SLIDER_ATLAS.middle)
+            art.middle:SetPoint("TOPLEFT", art.left, "TOPRIGHT")
+            art.middle:SetPoint("BOTTOMRIGHT", art.right, "BOTTOMLEFT")
+            art.thumb = s:CreateTexture(nil, "ARTWORK")
+            sliderArt[s] = art
+        end
+        if s.SetBackdrop then s:SetBackdrop(nil) end
+        for _, key in ipairs({ "left", "middle", "right" }) do art[key]:Show() end
+        art.thumb:SetAtlas(SLIDER_ATLAS.thumb, true)
+        s:SetThumbTexture(art.thumb)
+    elseif art then
+        -- Zygor's ApplySkin (run just before) has put its bar and thumb back.
+        for _, key in ipairs({ "left", "middle", "right" }) do art[key]:Hide() end
+    end
+end
+
+local function DropdownParts(widget)
+    local name = widget.dropdown and widget.dropdown:GetName()
+    if not name then return {} end
+    return { _G[name .. "Left"], _G[name .. "Middle"], _G[name .. "Right"] }
+end
+
+local function StyleDropdown(widget)
+    local cover, text, frame = widget.button_cover, widget.text, widget.frame
+    if not (cover and text and frame) then return end
+    local art = dropdownArt[widget]
+    if styled and AtlasExists(DROPDOWN_BG) and AtlasExists(DROPDOWN_ARROW) then
+        if not art then
+            art = { textPoints = {} }
+            for i = 1, text:GetNumPoints() do art.textPoints[i] = { text:GetPoint(i) } end
+            -- On the widget's frame, below the dropdown's own text.
+            art.bg = frame:CreateTexture(nil, "BACKGROUND")
+            art.bg:SetAtlas(DROPDOWN_BG)
+            art.bg:SetPoint("TOPLEFT", cover, "TOPLEFT", -8, 7)
+            art.bg:SetPoint("BOTTOMRIGHT", cover, "BOTTOMRIGHT", 8, -9)
+            art.arrow = frame:CreateTexture(nil, "OVERLAY")
+            art.arrow:SetPoint("RIGHT", cover, "RIGHT", 1, -3)
+            local over, down = false, false
+            local function Update()
+                local atlas = DROPDOWN_ARROW
+                if down and over then atlas = atlas .. "-pressedhover"
+                elseif over then atlas = atlas .. "-hover"
+                elseif down then atlas = atlas .. "-pressed"
+                elseif widget.open then atlas = atlas .. "-open" end
+                art.arrow:SetAtlas(atlas, true)
+            end
+            art.Update = Update
+            for _, b in ipairs({ cover, widget.button }) do
+                b:HookScript("OnEnter", function() over = true; Update() end)
+                b:HookScript("OnLeave", function() over = false; Update() end)
+                b:HookScript("OnMouseDown", function() down = true; Update() end)
+                b:HookScript("OnMouseUp", function() down = false; Update() end)
+            end
+            dropdownArt[widget] = art
+        end
+        for _, part in ipairs(DropdownParts(widget)) do part:SetAlpha(0) end
+        if widget.button then widget.button:SetAlpha(0) end   -- invisible, still clickable
+        art.bg:Show()
+        art.arrow:Show()
+        art.Update()
+        text:ClearAllPoints()
+        text:SetPoint("LEFT", cover, "LEFT", 8, 0)
+        text:SetPoint("RIGHT", art.arrow, "LEFT", -2, 0)
+    elseif art then
+        art.bg:Hide()
+        art.arrow:Hide()
+        for _, part in ipairs(DropdownParts(widget)) do part:SetAlpha(1) end
+        if widget.button then widget.button:SetAlpha(1) end
+        text:ClearAllPoints()
+        for _, p in ipairs(art.textPoints) do text:SetPoint(unpack(p)) end
+    end
+end
+
+local function StyleAceWidget(widget)
+    local kind = widget and widget.type
+    if kind == "SliderLabeled-Z" or kind == "Slider-Z" then
+        StyleSlider(widget)
+    elseif kind == "Dropdown-Z" then
+        StyleDropdown(widget)
+    end
+end
+
+local aceHooked = false
+local function HookAceGUI()
+    if aceHooked then return end
+    local UI = _G.ZGV and _G.ZGV.UI
+    local AceGUI = _G.LibStub and _G.LibStub("AceGUI-3.0-Z", true)
+    if not (UI and UI.SkinData and AceGUI and AceGUI.RegisterAsWidget) then return end
+    aceHooked = true
+    local SkinData = UI.SkinData
+    UI.SkinData = function(property, ...)
+        if property == "StyleAceGUI" and styled then return false end
+        return SkinData(property, ...)
+    end
+    -- Every new widget: styled each time it's handed out or re-skins.
+    hooksecurefunc(AceGUI, "RegisterAsWidget", function(_, widget)
+        if type(widget) ~= "table" then return end
+        for _, method in ipairs({ "OnAcquire", "ApplySkin" }) do
+            if type(widget[method]) == "function" then
+                hooksecurefunc(widget, method, StyleAceWidget)
+            end
+        end
+    end)
+end
+
+-- Options sidebar icons (and the menu's Options gear): Zygor's white glyphs
+-- tinted Blizzard's gold; the text stays white.
+local function TintOptionIcons(on)
+    local MF = MainFrame()
+    if not MF then return end
+    local buttons = {}
+    for _, b in pairs(MF.MenuOptions and MF.MenuOptions.buttons or {}) do buttons[#buttons + 1] = b end
+    if MF.MenuGuides and MF.MenuGuides.Options then buttons[#buttons + 1] = MF.MenuGuides.Options end
+    for _, b in ipairs(buttons) do
+        if b.texture then
+            if on then b.texture:SetVertexColor(NORMAL_FONT_COLOR:GetRGB())
+            else b.texture:SetVertexColor(1, 1, 1) end
+        end
+    end
+end
+
 -- The whole menu, ours or Zygor's.
 local function StyleMenu()
     local MF = MainFrame()
@@ -492,6 +653,7 @@ local function StyleMenu()
         ClearZygorChrome(MF)
         StyleTabs(true)
         StyleImages(true)
+        TintOptionIcons(true)
         NativeFontsIn(MF)
         ApplyOptionFonts()
     elseif styled then
@@ -499,6 +661,7 @@ local function StyleMenu()
         StyleFrame(MF, false)
         StyleTabs(false)
         StyleImages(false)
+        TintOptionIcons(false)
         ShowZygorChrome(MF)
         RestoreFonts()
         local gm = GuideMenu()
@@ -536,6 +699,10 @@ function ns.HookGuideMenu()
         end)
     end
     if gm.Update then hooksecurefunc(gm, "Update", StyleRows) end
+    if gm.ShowOptionButtons then
+        hooksecurefunc(gm, "ShowOptionButtons", function() if styled then TintOptionIcons(true) end end)
+    end
+    HookAceGUI()
     if ZGV.SetSkin then hooksecurefunc(ZGV, "SetSkin", StyleMenu) end
     -- Home widgets: added, laid out or re-skinned (direct calls; the skin
     -- message is caught by the SetSkin hook).
