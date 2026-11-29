@@ -11,3 +11,6 @@
 ## Group: XpieUI-Forever
 
 Zygor.lua
+GuideMenu.lua
+MapButton.lua
+Menus.lua
