@@ -397,30 +397,60 @@ local function BagsOn() return XpieUIForeverDB and XpieUIForeverDB.tweaks and Xp
 local function BagsFolded() return XpieUIForeverDB.tweaks.bagsFolded end
 
 -- The arrow's art pointing a way: "right", "left", "up" or "down".
+local TURN = { right = 0, up = math.pi / 2, left = math.pi, down = -math.pi / 2 }
+
 local function PointArrow(tex, way)
     tex:SetAtlas(ARROW_ATLAS)
-    local info = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(ARROW_ATLAS)
-    local l, r, t, b = 0, 1, 0, 1
-    if info then l, r, t, b = info.leftTexCoord, info.rightTexCoord, info.topTexCoord, info.bottomTexCoord end
-    if way == "left" then
-        tex:SetTexCoord(r, t, r, b, l, t, l, b)
-    elseif way == "up" then
-        tex:SetTexCoord(r, t, l, t, r, b, l, b)
-    elseif way == "down" then
-        tex:SetTexCoord(l, b, r, b, l, t, r, t)
-    end
+    -- turned as Blizzard turns its own bag toggle; the art's rect turns too
     if way == "up" or way == "down" then
         tex:SetSize(ARROW_LONG, ARROW_SHORT)
     else
         tex:SetSize(ARROW_SHORT, ARROW_LONG)
     end
+    tex:SetRotation(TURN[way] or 0)
 end
 
--- The bar's art: shown (1) or faded out (0).
+-- The bar's art: shown (1) or faded out (0). Only the border and the
+-- dividers between slots (three-slice frames), not Edit Mode's selection box
+-- (a nine-slice with the same edge names).
 local function BagArt(alpha)
     if BagsBar.BorderArt then BagsBar.BorderArt:SetAlpha(alpha) end
     for _, child in ipairs({ BagsBar:GetChildren() }) do
-        if child.LeftEdge or child.TopEdge then child:SetAlpha(alpha) end
+        if child ~= BagsBar.Selection and not child.Label and child.Center
+                and (child.LeftEdge or child.TopEdge) and not (child.LeftEdge and child.TopEdge) then
+            child:SetAlpha(alpha)
+        end
+    end
+end
+
+-- The keyring's slot frame: Blizzard's is tall and narrow for a horizontal
+-- bar and stays so on a vertical one, where the slot lies down; turned there.
+local KEY_FRAME = "UI-HUD-ActionBar-IconFrame-Small"
+local keyFrame      -- the game's own: { atlas, w, h, points }
+
+local function KeyFrame(turn)
+    local keys = KeyRingButton
+    local normal = keys and keys.GetNormalTexture and keys:GetNormalTexture()
+    if not normal then return end
+    if turn then
+        if not keyFrame then
+            local w, h = normal:GetSize()
+            local points = {}
+            for i = 1, normal:GetNumPoints() do points[i] = { normal:GetPoint(i) } end
+            keyFrame = { normal:GetAtlas(), w, h, points }
+        end
+        SetAtlasTurned(normal, KEY_FRAME)
+        normal:ClearAllPoints()
+        normal:SetPoint("CENTER", keys, "CENTER", 0, 0)
+        normal:SetSize(keys:GetWidth() + 1, keys:GetHeight() + 1)
+    elseif keyFrame then
+        local saved = keyFrame
+        keyFrame = nil
+        normal:SetTexCoord(0, 1, 0, 1)
+        if saved[1] then normal:SetAtlas(saved[1]) end
+        normal:ClearAllPoints()
+        for _, p in ipairs(saved[4]) do normal:SetPoint(unpack(p)) end
+        normal:SetSize(saved[2], saved[3])
     end
 end
 
@@ -461,6 +491,7 @@ ApplyBags = function()
     if not on then
         if bagArrow then bagArrow:Hide() end
         BagArt(1)
+        KeyFrame(false)
         if not cluster:IsShown() then cluster:Show() end
         if keyAnchor and keys then
             keys:ClearAllPoints()
@@ -470,6 +501,7 @@ ApplyBags = function()
         return
     end
     BagArt(0)
+    KeyFrame(not bar.isHorizontal)
     local folded = BagsFolded()
     cluster:SetShown(not folded)
 
@@ -493,8 +525,20 @@ ApplyBags = function()
     -- back, while open)
     bagArrow = bagArrow or MakeArrow()
     local last = (keys and keys:IsShown()) and keys or pack
+    -- the way the bar grows: from the backpack to the keyring where they're
+    -- placed, else as Edit Mode says
     local grows
-    if bar.isHorizontal then
+    local px, py = pack:GetCenter()
+    local kx, ky
+    if last ~= pack then kx, ky = last:GetCenter() end
+    if px and kx then
+        local dx, dy = kx - px, ky - py
+        if math.abs(dy) > math.abs(dx) then
+            grows = dy > 0 and "up" or "down"
+        else
+            grows = dx > 0 and "right" or "left"
+        end
+    elseif bar.isHorizontal then
         grows = (bar.IsDirectionLeft and bar:IsDirectionLeft()) and "left" or "right"
     else
         grows = (bar.IsDirectionUp and bar:IsDirectionUp()) and "up" or "down"
@@ -502,6 +546,7 @@ ApplyBags = function()
     local way = folded and grows or OPPOSITE(grows)
     PointArrow(bagArrow.art, way)
     PointArrow(bagArrow.glow, way)
+    bagArrow:SetFrameLevel(pack:GetFrameLevel() + 5)
     bagArrow:ClearAllPoints()
     if grows == "up" then
         bagArrow:SetPoint("BOTTOM", last, "TOP", 0, 2)
@@ -583,5 +628,10 @@ function addon:HookTweaks()
             if type(BagsBar[method]) == "function" then hooksecurefunc(BagsBar, method, Reapply) end
         end
         if BagSlotCluster then BagSlotCluster:HookScript("OnShow", Reapply) end
+        if KeyRingButton then
+            for _, method in ipairs({ "UpdateOrientation", "UpdateTextures" }) do
+                if type(KeyRingButton[method]) == "function" then hooksecurefunc(KeyRingButton, method, Reapply) end
+            end
+        end
     end
 end
