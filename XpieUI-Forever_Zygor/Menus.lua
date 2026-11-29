@@ -68,7 +68,11 @@ end
 
 local function StyleLists()
     local on = ns.XpieStyle and ns.XpieStyle()
-    for level = 1, _G.UIDROPDOWNFORK_MAXLEVELS or 0 do
+    -- Zygor's level count is a local of its library (and grows on demand):
+    -- walk the lists until one doesn't exist.
+    local level = 0
+    while _G["DropDownForkList" .. (level + 1)] do
+        level = level + 1
         local listName = "DropDownForkList" .. level
         local bg = _G[listName .. "MenuBackdrop"]
         local panel = panels[level]
@@ -84,8 +88,10 @@ local function StyleLists()
                 bg:SetBackdropColor(0, 0, 0, 0)
                 bg:SetBackdropBorderColor(0, 0, 0, 0)
             end
-            for b = 1, _G.UIDROPDOWNFORK_MAXBUTTONS or 0 do
-                if _G[listName .. "Button" .. b] then StyleButton(listName .. "Button" .. b) end
+            local b = 1
+            while _G[listName .. "Button" .. b] do
+                StyleButton(listName .. "Button" .. b)
+                b = b + 1
             end
         elseif panel then
             panel:SetActive(false)
