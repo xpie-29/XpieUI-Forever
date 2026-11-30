@@ -38,7 +38,6 @@ local ICON_CELL_W, ICON_CELL_H = 64 / 256, 82 / 128
 local ICON_W, ICON_H = 32, 41
 local ICON_PUSHED_HOVER_ALPHA = 0.5
 local DRAWER_ICON = 20          -- addon icons in the drawer (LibDBIcon draws them 18)
-local PER_COLUMN = 8            -- buttons up a column before the next one, to the left
 local TOOLTIP_TITLE = "Addon Buttons"
 local NO_ICON = 134400          -- the question mark, for a compartment entry without an icon
 
@@ -154,7 +153,7 @@ local function CreateMain()
 
     drawer = CreateFrame("Frame", nil, main)
     drawer:SetSize(1, 1)
-    drawer:SetPoint("BOTTOMRIGHT", main, "TOPRIGHT", 0, -MICRO_OVERLAP)
+    drawer:SetPoint("CENTER", main, "CENTER")   -- grid cell 1x1, the chest's own
     drawer:Hide()
     drawer:SetScript("OnShow", UpdateMain)
     drawer:SetScript("OnHide", UpdateMain)
@@ -461,9 +460,12 @@ local function FadeCompartment(fade)
     c:EnableMouse(not fade)
 end
 
--- Up from the main button in columns of PER_COLUMN, the next column to the
--- left, each button a micro button less the overlap (as the micro menu);
--- minimap buttons and compartment entries together, by name.
+-- A grid of the Tweaks tab's rows and columns with the chest button in its
+-- bottom right cell (1x1): column 1 goes up from the chest, the columns to
+-- its left start level with the chest. Buttons fill a column (bottom up)
+-- before the next one; more buttons than cells make every column taller.
+-- Cells are a micro button less the overlap apart (as the micro menu).
+-- Minimap buttons and compartment entries together, by name.
 Layout = function()
     local items = {}
     for _, button in ipairs(order) do
@@ -477,13 +479,17 @@ Layout = function()
     table.sort(items, function(a, b) return a.key < b.key end)
     placed = items
 
+    local t = XpieUIForeverDB.tweaks
+    local columns = math.max(1, t.drawerColumns or 2)
+    local rows = math.max(1, t.drawerRows or 9, math.ceil((#items + 1) / columns))
     local w, h = MICRO_W - MICRO_OVERLAP, MICRO_H - MICRO_OVERLAP
     guard = true
     for n, item in ipairs(items) do
-        local col, row = math.floor((n - 1) / PER_COLUMN), (n - 1) % PER_COLUMN
+        local cell = n            -- cell 0 is the chest's
+        local col, row = math.floor(cell / rows), cell % rows
         item.frame:SetSize(w, h)
         item.frame:ClearAllPoints()
-        item.frame:SetPoint("BOTTOMRIGHT", drawer, "BOTTOMRIGHT", -col * w - MICRO_OVERLAP / 2, row * h + MICRO_OVERLAP / 2)
+        item.frame:SetPoint("CENTER", drawer, "CENTER", -col * w, row * h)
     end
     guard = false
 end

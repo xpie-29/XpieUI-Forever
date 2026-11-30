@@ -38,6 +38,8 @@ addon.defaults.tweaks = {
     bagBar = false,           -- the bag bar without its art, folding to backpack and keyring
     bagsFolded = true,
     addonDrawer = false,      -- the addon button drawer (AddonDrawer.lua)
+    drawerRows = 9,           -- its grid, the chest button at the bottom right cell
+    drawerColumns = 2,
 }
 
 local CONTAINERS = { "MainStatusTrackingBarContainer", "SecondaryStatusTrackingBarContainer" }

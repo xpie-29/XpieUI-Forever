@@ -95,6 +95,18 @@ local function BuildTweaksTab(page)
         get = function() return XpieUIForeverDB.tweaks.addonDrawer end,
         set = function(value) XpieUIForeverDB.tweaks.addonDrawer = value and true or false; addon:SettingsChanged() end,
     })
+    page:Slider({
+        label = "Rows", icon = "INV_Misc_Bag_10", min = 1, max = 20, step = 1, format = "%d",
+        description = "How tall the drawer's grid is, counting the chest button's own row: the first column goes up from the chest, every other column starts level with it, to its left.",
+        get = function() return XpieUIForeverDB.tweaks.drawerRows end,
+        set = function(value) XpieUIForeverDB.tweaks.drawerRows = value; addon:SettingsChanged() end,
+    })
+    page:Slider({
+        label = "Columns", icon = "INV_Misc_Bag_08", min = 1, max = 10, step = 1, format = "%d",
+        description = "How wide the drawer's grid is, counting the chest button's column. Buttons fill a column before the next one. With more buttons than the grid holds, the columns grow taller.",
+        get = function() return XpieUIForeverDB.tweaks.drawerColumns end,
+        set = function(value) XpieUIForeverDB.tweaks.drawerColumns = value; addon:SettingsChanged() end,
+    })
 end
 
 local function BuildMainPage()
