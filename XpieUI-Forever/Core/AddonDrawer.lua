@@ -7,11 +7,19 @@
 -- highlight faded out, neighbours overlapping 5px as in the micro menu).
 -- A Tweaks-tab setting (tweaks.addonDrawer); off puts every button back.
 --
--- Collected: LibDBIcon's buttons, and any other addon's button on the
--- minimap (named, not Blizzard's: issecurevariable). Each is re-parented to
--- the drawer and laid out there; LibDBIcon moving it back (its own position
--- updates) is undone the next frame. Blizzard's minimap buttons are never
--- touched. Nothing here is protected or an Edit Mode frame.
+-- Collected: every LibDBIcon button (hidden ones too), and any other addon's
+-- button on the minimap (named, not Blizzard's: issecurevariable). Each is
+-- re-parented to the drawer and laid out there; LibDBIcon moving it back
+-- (its own position updates) is undone the next frame. Blizzard's minimap
+-- buttons are never touched. Nothing here is protected or an Edit Mode frame.
+--
+-- The game's Addon Compartment (the numbered "AddOns" button by the
+-- minimap) is folded in too: each entry in its registeredAddons that isn't
+-- already in the drawer as a minimap button gets a drawer button of its own,
+-- calling the entry's func/funcOnEnter/funcOnLeave as the native menu does
+-- (func(owner, { buttonName = mouse button }, owner), as LibDBIcon's entries
+-- expect). The native button is faded out by alpha, its mouse off, while
+-- the drawer is on.
 
 local _, addon = ...
 
@@ -32,6 +40,7 @@ local ICON_PUSHED_HOVER_ALPHA = 0.5
 local DRAWER_ICON = 20          -- addon icons in the drawer (LibDBIcon draws them 18)
 local PER_COLUMN = 8            -- buttons up a column before the next one, to the left
 local TOOLTIP_TITLE = "Addon Buttons"
+local NO_ICON = 134400          -- the question mark, for a compartment entry without an icon
 
 -- Round minimap-button chrome faded out on drawer buttons.
 local CHROME = {
@@ -43,13 +52,31 @@ local CHROME = {
 local main, drawer
 local collected = {}            -- [button] = its own state, to put back
 local known = {}                -- [button] = { art, hooked }: made once per button
-local order = {}                -- collected buttons in a stable order
+local order = {}                -- collected buttons
+local entryButtons = {}         -- [compartment entry] = our drawer button for it
+local placed = {}               -- the last layout: { frame, key, kind } (for /xui drawer)
+local skipped = {}              -- compartment entries left out: { text, why } (for /xui drawer)
 local hover, down = false, false
 local guard = false             -- our own SetPoint calls
 local layoutQueued = false
+local compartmentHooked, compartmentGuard = false, false
 
 local function On()
     return XpieUIForeverDB and XpieUIForeverDB.tweaks and XpieUIForeverDB.tweaks.addonDrawer
+end
+
+-- Lowercase letters and digits only (colour codes and inline icons out):
+-- the sort key, and what names are matched on.
+local function Squash(text)
+    text = tostring(text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "")
+    return (text:lower():gsub("[^%w]", ""))
+end
+
+-- A texture path as GetTexture gives it back, to compare: lowercase,
+-- backslashes, no extension. File IDs pass through.
+local function NormPath(path)
+    if type(path) ~= "string" then return path end
+    return (path:lower():gsub("/", "\\"):gsub("%.%w+$", ""))
 end
 
 -- ---------------------------------------------------------------------------
@@ -180,15 +207,16 @@ local function QueueLayout()
     layoutQueued = true
     C_Timer.After(0, function()
         layoutQueued = false
-        if On() then Layout() end
+        if On() and main then Layout() end
     end)
 end
 
-local function Take(button)
+local function Take(button, isLib)
     local k = known[button] or {}
     known[button] = k
     local s = { parent = button:GetParent(), points = {}, alphas = {}, strata = button:GetFrameStrata(),
-        alpha = button:GetAlpha() }
+        alpha = button:GetAlpha(), shown = button:IsShown(), lib = isLib,
+        key = Squash((button:GetName():gsub("^LibDBIcon10_", ""))) }
     s.w, s.h = button:GetSize()
     for i = 1, button:GetNumPoints() do s.points[i] = { button:GetPoint(i) } end
     if button.icon and button.icon.GetSize then s.iconW, s.iconH = button.icon:GetSize() end
@@ -259,6 +287,7 @@ local function Give(button)
     button:ClearAllPoints()
     for _, p in ipairs(s.points) do button:SetPoint(unpack(p)) end
     guard = false
+    if s.lib and not s.shown then button:Hide() end   -- hidden on the minimap before
 end
 
 local function Wanted(button)
@@ -277,14 +306,15 @@ local function Wanted(button)
     return w >= 16 and w <= 40 and h >= 16 and h <= 40
 end
 
--- Every addon button on the minimap (LibDBIcon's and any other addon's).
+-- Every addon button on the minimap: all of LibDBIcon's (shown or hidden
+-- there), and any other addon's that's showing.
 Collect = function()
-    local candidates = {}
+    local candidates, isLib = {}, {}
     local lib = LibStub and LibStub("LibDBIcon-1.0", true)
     if lib and lib.GetButtonList then
         for _, name in ipairs(lib:GetButtonList()) do
             local b = lib:GetMinimapButton(name)
-            if b then candidates[#candidates + 1] = b end
+            if b then candidates[#candidates + 1] = b; isLib[b] = true end
         end
     end
     for _, parent in ipairs({ Minimap, MinimapBackdrop, MinimapCluster }) do
@@ -293,25 +323,167 @@ Collect = function()
         end
     end
     for _, b in ipairs(candidates) do
-        if Wanted(b) and b:IsShown() then Take(b) end
+        if Wanted(b) and (isLib[b] or b:IsShown()) then Take(b, isLib[b]) end
     end
-    table.sort(order, function(a, b) return (a:GetName() or "") < (b:GetName() or "") end)
+end
+
+-- ---------------------------------------------------------------------------
+-- Addon Compartment entries
+-- ---------------------------------------------------------------------------
+local function SetIcon(texture, icon)
+    texture:SetTexCoord(0, 1, 0, 1)
+    if type(icon) == "string" and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(icon) then
+        texture:SetAtlas(icon)
+    else
+        texture:SetTexture(icon or NO_ICON)
+    end
+end
+
+local function MakeEntryButton(entry)
+    local b = CreateFrame("Button", nil, drawer)
+    b.entry = entry
+    b.art = MicroArt(b)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetSize(DRAWER_ICON, DRAWER_ICON)
+    b.icon:SetPoint("CENTER")
+    b:SetScript("OnEnter", function(self)
+        ShowArt(self.art, true, true, self.down)
+        local e = self.entry
+        if e.funcOnEnter then
+            e.funcOnEnter(self, e)
+        else
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            GameTooltip:SetText(e.text or "")
+            GameTooltip:Show()
+        end
+    end)
+    b:SetScript("OnLeave", function(self)
+        self.down = false
+        ShowArt(self.art, true, false, false)
+        local e = self.entry
+        if e.funcOnLeave then e.funcOnLeave(self, e) end
+        if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
+    end)
+    b:SetScript("OnMouseDown", function(self) self.down = true; ShowArt(self.art, true, true, true) end)
+    b:SetScript("OnMouseUp", function(self)
+        self.down = false
+        ShowArt(self.art, true, self:IsMouseOver(), false)
+    end)
+    b:SetScript("OnClick", function(self, mouseButton)
+        local e = self.entry
+        if e.func then e.func(self, { buttonName = mouseButton }, self) end
+    end)
+    entryButtons[entry] = b
+    return b
+end
+
+-- What the minimap buttons in the drawer already stand for: their names,
+-- their icons, and LibDBIcon's compartment entries for them.
+local function DrawerKeys()
+    local names, icons, entries = {}, {}, {}
+    for button, s in pairs(collected) do
+        names[s.key] = true
+        for _, region in ipairs({ button:GetRegions() }) do
+            if region:IsObjectType("Texture") and not s.art.own[region] then
+                local t = NormPath(region:GetTexture())
+                if t then icons[t] = true end
+            end
+        end
+        if button.compartmentData then entries[button.compartmentData] = true end
+    end
+    return names, icons, entries
+end
+
+-- Why an entry is already in the drawer as a minimap button, or nil.
+local function Duplicate(entry, names, icons, entries)
+    if entries[entry] then return "LibDBIcon button" end
+    local icon = NormPath(entry.icon)
+    if icon and icons[icon] then return "same icon as a minimap button" end
+    local text = Squash(entry.text)
+    if #text >= 4 then
+        for name in pairs(names) do
+            if name:find(text, 1, true) then return "minimap button " .. name end
+        end
+    end
+end
+
+-- A drawer button for each compartment entry not already in the drawer.
+local function SyncEntries(items)
+    wipe(skipped)
+    local seen = {}
+    local list = AddonCompartmentFrame and AddonCompartmentFrame.registeredAddons
+    if type(list) == "table" then
+        local names, icons, entries = DrawerKeys()
+        for _, entry in ipairs(list) do
+            if type(entry) == "table" then
+                local why = Duplicate(entry, names, icons, entries)
+                if why then
+                    skipped[#skipped + 1] = { text = entry.text, why = why }
+                else
+                    local b = entryButtons[entry] or MakeEntryButton(entry)
+                    SetIcon(b.icon, entry.icon)   -- LibDBIcon changes an entry's icon in place
+                    b:RegisterForClicks(entry.registerForAnyClick and "AnyUp" or "LeftButtonUp")
+                    ShowArt(b.art, true, false, false)
+                    b:SetFrameLevel(drawer:GetFrameLevel() + 2)
+                    b:Show()
+                    seen[entry] = true
+                    items[#items + 1] = { frame = b, key = Squash(entry.text), kind = "compartment" }
+                end
+            end
+        end
+    end
+    for entry, b in pairs(entryButtons) do
+        if not seen[entry] then b:Hide() end
+    end
+end
+
+-- The native compartment button: faded out by alpha with its mouse off
+-- (never Hide: other addons read it, and it sits in the minimap cluster).
+local function FadeCompartment(fade)
+    local c = AddonCompartmentFrame
+    if not c then return end
+    if not compartmentHooked then
+        compartmentHooked = true
+        hooksecurefunc(c, "SetAlpha", function(self)
+            if On() and not compartmentGuard then
+                compartmentGuard = true
+                self:SetAlpha(0)
+                compartmentGuard = false
+            end
+        end)
+        -- entries added or removed later (LibDBIcon, late addons)
+        if c.RegisterAddon then hooksecurefunc(c, "RegisterAddon", QueueLayout) end
+        if c.UpdateDisplay then hooksecurefunc(c, "UpdateDisplay", QueueLayout) end
+    end
+    compartmentGuard = true
+    c:SetAlpha(fade and 0 or 1)
+    compartmentGuard = false
+    c:EnableMouse(not fade)
 end
 
 -- Up from the main button in columns of PER_COLUMN, the next column to the
--- left, each button a micro button less the overlap (as the micro menu).
+-- left, each button a micro button less the overlap (as the micro menu);
+-- minimap buttons and compartment entries together, by name.
 Layout = function()
-    local w, h = MICRO_W - MICRO_OVERLAP, MICRO_H - MICRO_OVERLAP
-    local n = 0
-    guard = true
+    local items = {}
     for _, button in ipairs(order) do
-        if collected[button] and button:IsShown() then
-            local col, row = math.floor(n / PER_COLUMN), n % PER_COLUMN
-            button:SetSize(w, h)
-            button:ClearAllPoints()
-            button:SetPoint("BOTTOMRIGHT", drawer, "BOTTOMRIGHT", -col * w - MICRO_OVERLAP / 2, row * h + MICRO_OVERLAP / 2)
-            n = n + 1
+        local s = collected[button]
+        if s then
+            if s.lib and not button:IsShown() then button:Show() end   -- every LibDBIcon addon, hidden or not
+            if button:IsShown() then items[#items + 1] = { frame = button, key = s.key, kind = "minimap" } end
         end
+    end
+    SyncEntries(items)
+    table.sort(items, function(a, b) return a.key < b.key end)
+    placed = items
+
+    local w, h = MICRO_W - MICRO_OVERLAP, MICRO_H - MICRO_OVERLAP
+    guard = true
+    for n, item in ipairs(items) do
+        local col, row = math.floor((n - 1) / PER_COLUMN), (n - 1) % PER_COLUMN
+        item.frame:SetSize(w, h)
+        item.frame:ClearAllPoints()
+        item.frame:SetPoint("BOTTOMRIGHT", drawer, "BOTTOMRIGHT", -col * w - MICRO_OVERLAP / 2, row * h + MICRO_OVERLAP / 2)
     end
     guard = false
 end
@@ -327,7 +499,9 @@ function addon:ApplyAddonDrawer()
         Collect()
         Layout()
         UpdateMain()
+        FadeCompartment(true)
     elseif main then
+        FadeCompartment(false)
         drawer:Hide()
         main:Hide()
         for i = #order, 1, -1 do
@@ -351,3 +525,21 @@ watcher:SetScript("OnEvent", function()
         end)
     end
 end)
+
+-- /xui drawer: what's in the drawer, and the compartment entries left out
+-- as already there.
+addon:RegisterCommand("drawer", function()
+    if not (On() and main) then
+        addon:Print("The addon button drawer is off (General > Tweaks).")
+        return
+    end
+    Collect()
+    Layout()
+    addon:Print(("Drawer: %d buttons"):format(#placed))
+    for _, item in ipairs(placed) do
+        addon:Print(("  %s (%s)"):format(item.key, item.kind))
+    end
+    for _, e in ipairs(skipped) do
+        addon:Print(("  |cff888888skipped %s: %s|r"):format(tostring(e.text), e.why))
+    end
+end, "List the addon button drawer's buttons (testing)")
