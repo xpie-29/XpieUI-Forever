@@ -1043,6 +1043,8 @@ function plugin:Apply()
 
     -- Zygor's guide menu (GuideMenu.lua in this module).
     if ns.ApplyGuideMenu then core:SafeCall(ns.ApplyGuideMenu) end
+    -- Zygor's Gear Finder (GearFinder.lua).
+    if ns.ApplyGearFinder then core:SafeCall(ns.ApplyGearFinder) end
     -- Zygor's world map button (MapButton.lua).
     if ns.ApplyMapButton then core:SafeCall(ns.ApplyMapButton) end
 end
@@ -1072,6 +1074,7 @@ function plugin:OnTargetLoaded()
     HookStepMixin()
     ApplyFont()
     if ns.HookGuideMenu then core:SafeCall(ns.HookGuideMenu) end
+    if ns.HookGearFinder then core:SafeCall(ns.HookGearFinder) end
     if ns.HookMapButton then core:SafeCall(ns.HookMapButton) end
     if ns.HookMenus then core:SafeCall(ns.HookMenus) end
 end
