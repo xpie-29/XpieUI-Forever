@@ -110,14 +110,14 @@ local function BuildTweaksTab(page)
     page:Dropdown({
         label = "Grow Horizontally", icon = "Ability_Rogue_Sprint",
         description = "Which side of the chest button the drawer's columns go to.",
-        values = function() return { { "LEFT", "Left" }, { "RIGHT", "Right" } } end,
+        values = function() return { { key = "LEFT", label = "Left" }, { key = "RIGHT", label = "Right" } } end,
         get = function() return XpieUIForeverDB.tweaks.drawerGrowX end,
         set = function(value) XpieUIForeverDB.tweaks.drawerGrowX = value; addon:SettingsChanged() end,
     })
     page:Dropdown({
         label = "Grow Vertically", icon = "Spell_Magic_FeatherFall",
         description = "Whether the drawer's rows go up or down from the chest button.",
-        values = function() return { { "UP", "Up" }, { "DOWN", "Down" } } end,
+        values = function() return { { key = "UP", label = "Up" }, { key = "DOWN", label = "Down" } } end,
         get = function() return XpieUIForeverDB.tweaks.drawerGrowY end,
         set = function(value) XpieUIForeverDB.tweaks.drawerGrowY = value; addon:SettingsChanged() end,
     })
