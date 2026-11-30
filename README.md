@@ -32,4 +32,5 @@ Upgrading from 0.10 (one addon with built-in plugins): install all the folders a
 | `/xui rxp` | Check the RestedXP module can see RestedXP (testing) |
 | `/xui zygor` | Check the Zygor module can see Zygor (testing) |
 | `/xui zygorpos` | Report Zygor's window position and clamping (testing) |
+| `/xui drawer` | List the addon button drawer's buttons and the compartment entries it skipped as already there (testing) |
 | `/xui arrowdebug` | Report Zygor arrow state changes in chat (troubleshooting) |
