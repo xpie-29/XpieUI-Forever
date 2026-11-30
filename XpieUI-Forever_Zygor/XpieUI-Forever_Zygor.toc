@@ -12,5 +12,6 @@
 
 Zygor.lua
 GuideMenu.lua
+GearFinder.lua
 MapButton.lua
 Menus.lua

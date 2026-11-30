@@ -92,6 +92,9 @@ local function RestoreFonts()
     wipe(fontSaved)
 end
 
+-- Shared with GearFinder.lua.
+ns.NativeFontsIn, ns.RestoreFonts = NativeFontsIn, RestoreFonts
+
 local function ApplyOptionFonts()
     for _, name in ipairs(OPTION_FONTS) do NativeFont(_G[name]) end
 end
