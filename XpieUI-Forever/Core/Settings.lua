@@ -107,6 +107,30 @@ local function BuildTweaksTab(page)
         get = function() return XpieUIForeverDB.tweaks.drawerColumns end,
         set = function(value) XpieUIForeverDB.tweaks.drawerColumns = value; addon:SettingsChanged() end,
     })
+    page:Dropdown({
+        label = "Grow Horizontally", icon = "Ability_Rogue_Sprint",
+        description = "Which side of the chest button the drawer's columns go to.",
+        values = function() return { { "LEFT", "Left" }, { "RIGHT", "Right" } } end,
+        get = function() return XpieUIForeverDB.tweaks.drawerGrowX end,
+        set = function(value) XpieUIForeverDB.tweaks.drawerGrowX = value; addon:SettingsChanged() end,
+    })
+    page:Dropdown({
+        label = "Grow Vertically", icon = "Spell_Magic_FeatherFall",
+        description = "Whether the drawer's rows go up or down from the chest button.",
+        values = function() return { { "UP", "Up" }, { "DOWN", "Down" } } end,
+        get = function() return XpieUIForeverDB.tweaks.drawerGrowY end,
+        set = function(value) XpieUIForeverDB.tweaks.drawerGrowY = value; addon:SettingsChanged() end,
+    })
+    page:Checkbox({
+        label = "Lock Button", icon = "INV_Misc_Key_03",
+        description = "Off: drag the chest button with the left mouse button to put it anywhere (a click still opens the drawer). Until it's moved it sits left of the micro menu.",
+        get = function() return XpieUIForeverDB.tweaks.drawerLocked end,
+        set = function(value) XpieUIForeverDB.tweaks.drawerLocked = value and true or false; addon:SettingsChanged() end,
+    })
+    page:Button("Reset Button Position", function()
+        XpieUIForeverDB.tweaks.drawerPos = nil
+        addon:SettingsChanged()
+    end)
 end
 
 local function BuildMainPage()

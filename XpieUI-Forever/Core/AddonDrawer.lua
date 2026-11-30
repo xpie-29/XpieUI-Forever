@@ -121,11 +121,18 @@ local function UpdateMain()
     main.iconHighlight:SetShown(pushed and hover)
 end
 
+local function Tweaks() return XpieUIForeverDB.tweaks end
+
+-- Where the user dragged it (bottom left, in its own scale), or by the
+-- micro menu: left of it, or above it on a vertical one.
 local function PlaceMain()
-    if not (main and MicroMenu) then return end
+    if not (main and MicroMenu) or main.dragging then return end
     main:SetScale(MicroMenu:GetEffectiveScale() / UIParent:GetEffectiveScale())
     main:ClearAllPoints()
-    if MicroMenu.isHorizontal == false then
+    local pos = Tweaks().drawerPos
+    if type(pos) == "table" and pos.x and pos.y then
+        main:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", pos.x, pos.y)
+    elseif MicroMenu.isHorizontal == false then
         main:SetPoint("BOTTOMLEFT", MicroMenu, "TOPLEFT", 0, -MICRO_OVERLAP)
     else
         main:SetPoint("TOPRIGHT", MicroMenu, "TOPLEFT", MICRO_OVERLAP, 0)
@@ -158,7 +165,28 @@ local function CreateMain()
     drawer:SetScript("OnShow", UpdateMain)
     drawer:SetScript("OnHide", UpdateMain)
 
-    main:SetScript("OnClick", function()
+    -- unlocked: left-drag moves it; the click that ends a drag doesn't toggle
+    main:SetMovable(true)
+    main:SetClampedToScreen(true)
+    if main.SetDontSavePosition then main:SetDontSavePosition(true) end   -- ours, not layout-local.txt
+    main:RegisterForDrag("LeftButton")
+    main:SetScript("OnDragStart", function(self)
+        if Tweaks().drawerLocked or InCombatLockdown() then return end
+        self.dragging = true
+        if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
+        self:StartMoving()
+    end)
+    main:SetScript("OnDragStop", function(self)
+        if not self.dragging then return end
+        self:StopMovingOrSizing()
+        self.dragging = false
+        self.dragged = true
+        Tweaks().drawerPos = { x = self:GetLeft(), y = self:GetBottom() }
+        PlaceMain()
+    end)
+
+    main:SetScript("OnClick", function(self)
+        if self.dragged then self.dragged = false; return end
         if drawer:IsShown() then
             drawer:Hide()
         else
@@ -168,13 +196,14 @@ local function CreateMain()
         end
         if SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON then PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON) end
     end)
-    main:SetScript("OnMouseDown", function() down = true; UpdateMain() end)
+    main:SetScript("OnMouseDown", function(self) self.dragged = false; down = true; UpdateMain() end)
     main:SetScript("OnMouseUp", function() down = false; UpdateMain() end)
     main:SetScript("OnEnter", function(self)
         hover = true
         UpdateMain()
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:SetText(TOOLTIP_TITLE)
+        if not Tweaks().drawerLocked then GameTooltip:AddLine("Drag to move", 0.5, 0.5, 0.5) end
         GameTooltip:Show()
     end)
     main:SetScript("OnLeave", function(self)
@@ -479,17 +508,18 @@ Layout = function()
     table.sort(items, function(a, b) return a.key < b.key end)
     placed = items
 
-    local t = XpieUIForeverDB.tweaks
+    local t = Tweaks()
     local columns = math.max(1, t.drawerColumns or 2)
     local rows = math.max(1, t.drawerRows or 9, math.ceil((#items + 1) / columns))
-    local w, h = MICRO_W - MICRO_OVERLAP, MICRO_H - MICRO_OVERLAP
+    local w = (MICRO_W - MICRO_OVERLAP) * (t.drawerGrowX == "RIGHT" and 1 or -1)
+    local h = (MICRO_H - MICRO_OVERLAP) * (t.drawerGrowY == "DOWN" and -1 or 1)
     guard = true
     for n, item in ipairs(items) do
         local cell = n            -- cell 0 is the chest's
         local col, row = math.floor(cell / rows), cell % rows
-        item.frame:SetSize(w, h)
+        item.frame:SetSize(math.abs(w), math.abs(h))
         item.frame:ClearAllPoints()
-        item.frame:SetPoint("CENTER", drawer, "CENTER", -col * w, row * h)
+        item.frame:SetPoint("CENTER", drawer, "CENTER", col * w, row * h)
     end
     guard = false
 end
@@ -531,6 +561,25 @@ watcher:SetScript("OnEvent", function()
         end)
     end
 end)
+
+-- XpieUI's own button: an Addon Compartment entry (so it's in the drawer,
+-- or the native list with the drawer off) that opens the settings window.
+-- Registered here rather than in the TOC, so a /reload picks it up.
+if AddonCompartmentFrame and AddonCompartmentFrame.RegisterAddon then
+    AddonCompartmentFrame:RegisterAddon({
+        text = "XpieUI Forever",
+        icon = "Interface\\Icons\\INV_Misc_Gear_01",
+        notCheckable = true,
+        func = function() addon:OpenSettings() end,
+        funcOnEnter = function(owner)
+            GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
+            GameTooltip:SetText("XpieUI Forever")
+            GameTooltip:AddLine("Click to open the settings (/xui)", 0.5, 0.5, 0.5)
+            GameTooltip:Show()
+        end,
+        funcOnLeave = function() GameTooltip:Hide() end,
+    })
+end
 
 -- /xui drawer: what's in the drawer, and the compartment entries left out
 -- as already there.

@@ -40,6 +40,9 @@ addon.defaults.tweaks = {
     addonDrawer = false,      -- the addon button drawer (AddonDrawer.lua)
     drawerRows = 9,           -- its grid, the chest button at the bottom right cell
     drawerColumns = 2,
+    drawerLocked = true,      -- unlocked: the chest moves by left-drag; drawerPos = where it was put (nil: by the micro menu)
+    drawerGrowX = "LEFT",     -- the grid's columns from the chest: LEFT or RIGHT
+    drawerGrowY = "UP",       -- its rows: UP or DOWN
 }
 
 local CONTAINERS = { "MainStatusTrackingBarContainer", "SecondaryStatusTrackingBarContainer" }
