@@ -59,6 +59,10 @@ local STATUS_H = 26
 local ROW_KEY = ROW_STATUS - STATUS_H - 4   -- 4: "Fishing Key" and its button
 local ROW_TIMER = ROW_KEY - KEY_H - 6       -- 5: the cast bar
 local HEIGHT = -ROW_TIMER + 9 + PAD
+-- The header's close button and title, as the Zygor module's.
+local CLOSE_SIZE, CLOSE_X = 20, -7
+local TITLE_LEFT, TITLE_RIGHT = 7, 7 + 20 + 6
+local CloseArt
 local GOLD_LABEL = "Gold per hour:"
 local KEY_LABEL = "Fishing Key"
 local TIMER_H = 9
@@ -338,6 +342,41 @@ local function LayoutStatus(cast)
     guard = false
 end
 
+-- The close button as the Zygor module draws its own: Blizzard's red exit
+-- art at 20px, its hover and pressed art (Forever Fishing's old-style X
+-- faded; the button keeps its secure click).
+CloseArt = function(close, on)
+    local art = close.xuiArt
+    if on and not art then
+        art = {
+            normal = close:CreateTexture(nil, "ARTWORK", nil, 5),
+            pushed = close:CreateTexture(nil, "ARTWORK", nil, 5),
+            hover = close:CreateTexture(nil, "HIGHLIGHT"),
+        }
+        art.normal:SetAtlas("RedButton-Exit")
+        art.pushed:SetAtlas("RedButton-exit-pressed")
+        art.hover:SetAtlas("RedButton-Highlight")
+        art.hover:SetBlendMode("ADD")
+        for _, t in pairs(art) do t:SetAllPoints() end
+        art.pushed:Hide()
+        close:HookScript("OnMouseDown", function()
+            if styled then art.normal:Hide(); art.pushed:Show() end
+        end)
+        close:HookScript("OnMouseUp", function()
+            if styled then art.pushed:Hide(); art.normal:Show() end
+        end)
+        close.xuiArt = art
+    end
+    if not art then return end
+    for _, tx in ipairs({ close:GetNormalTexture(), close:GetPushedTexture(),
+                          close:GetHighlightTexture(), close:GetDisabledTexture() }) do
+        Fade(tx, on)
+    end
+    art.normal:SetShown(on)
+    art.pushed:Hide()
+    art.hover:SetShown(on)
+end
+
 -- Our labels for rows 2 and 4.
 local function Rows(cast)
     if cast.xuiGoldRow then return end
@@ -417,12 +456,13 @@ local function Layout()
         guard = true
         close:ClearAllPoints()
         if hf and hf:IsShown() then
-            close:SetPoint("RIGHT", cast, "TOPRIGHT", 0, hf:GetHeight() / 2)
+            close:SetPoint("RIGHT", cast, "TOPRIGHT", CLOSE_X, hf:GetHeight() / 2)
         else
-            close:SetPoint("TOPRIGHT", cast, "TOPRIGHT", 2, 2)
+            close:SetPoint("TOPRIGHT", cast, "TOPRIGHT", -4, -4)
         end
-        close:SetSize(24, 24)
+        close:SetSize(CLOSE_SIZE, CLOSE_SIZE)
         guard = false
+        CloseArt(close, true)
     end
 end
 
@@ -455,7 +495,7 @@ local function StyleBar(on)
     if plugin.panel then
         plugin.panel:Attach(cast)
         plugin.panel:SetStyle(plugin.db.panel)
-        plugin.panel:SetTitleInsets(8, 28)   -- clear of the close button
+        plugin.panel:SetTitleInsets(TITLE_LEFT, TITLE_RIGHT)   -- clear of the close button
         plugin.panel:SetActive(on)
         plugin.box:Attach(cast)
         plugin.box:SetStyle(BoxStyle())
@@ -495,6 +535,7 @@ local function StyleBar(on)
         RestorePoints(bar, true)
         if bar.xuiScale then bar:SetScale(bar.xuiScale); bar.xuiScale = nil end
         for _, handle in ipairs({ cast, ff.bindButton, ff.closeButton }) do RestoreScripts(handle) end
+        if ff.closeButton and ff.closeButton.xuiArt then CloseArt(ff.closeButton, false) end
     end
 end
 
