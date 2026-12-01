@@ -13,8 +13,9 @@
 --   * moving: Forever Fishing's Ctrl / Shift / Alt drags on the bar are
 --     replaced by ours (Lock Bar off: drag it anywhere), and its hover
 --     tooltip loses the drag lines
---   * the bar's icons in the action button frame (step 2 makes them a
---     micro-menu style drawer)
+--   * the tool bar as a Blizzard action bar: action button art, flyout
+--     arrows on the buttons' edges, bar 1's border, each flyout tray a
+--     spell flyout strip (one column); our Button Size and Lock Tool Bar
 -- Style "original" puts Forever Fishing's own look back (live).
 --
 -- Forever Fishing internals used (checked against 0.9.264):
@@ -106,6 +107,8 @@ local plugin = core:RegisterPlugin("fishing", {
         boxOpacity = 80,            -- the content box's background, %
         boxBorder  = 100,           -- its border, %
         textSize   = 11,            -- the rows' text (Blizzard's font): match Zygor's Font Size for the same look
+        toolSize   = 100,           -- the tool bar's buttons, % of Blizzard's action button (45px)
+        toolsLocked = false,        -- Lock Tool Bar; toolsPos = { x, y } (UIParent units off its centre)
         panel      = PANEL_DEFAULTS,
     },
 })
@@ -692,48 +695,472 @@ local function StyleKey(on)
 end
 
 -- ---------------------------------------------------------------------------
--- Icons: the action button's frame (and its rounded mask) instead of the
--- Quickslot ring. (Step 2: a micro-menu style drawer.)
+-- The tool bar as a Blizzard action bar: each icon an action button (slot,
+-- icon frame, pushed / lit / checked art), a flyout arrow on the button's
+-- edge pointing the way its flyout opens (Blizzard's spell flyout method),
+-- action bar 1's border and dividers round the row, and each flyout tray a
+-- spell flyout strip: one column of buttons running away from the bar.
+-- All the art is read off the game's own ActionButton1 and SpellFlyout, so
+-- it is whatever this client draws. Forever Fishing's Shift / Alt / Ctrl
+-- drags on the icons are replaced by ours (Lock Tool Bar, Button Size).
 -- ---------------------------------------------------------------------------
-local function StyleIcons(on)
-    local ff = FF()
-    local hasFrame = core.Kit.HasAtlas(ICON_FRAME)
-    for _, field in ipairs(ICON_FIELDS) do
-        local button = ff[field]
-        if button and button.icon then
-            Fade(button.quickslotBorder, on and hasFrame)
-            local art = button.xuiFrame
-            if on and hasFrame and not art then
-                art = { border = button:CreateTexture(nil, "OVERLAY", nil, 1) }
-                art.border:SetAtlas(ICON_FRAME)
-                art.border:SetAllPoints(button)
-                if core.Kit.HasAtlas(ICON_FRAME .. "-Mask") then
-                    art.mask = button:CreateMaskTexture()
-                    art.mask:SetAtlas(ICON_FRAME .. "-Mask")
-                    art.mask:SetAllPoints(button)
-                end
-                button.xuiFrame = art
+local BUTTON_PX = 45            -- Blizzard's action button, px (Forever Fishing's icons are 48 units)
+local FLYOUT_SHARE = 0.8        -- a flyout's buttons against the bar's (Blizzard's are smaller)
+local BAR_GAP = 2               -- Edit Mode's default padding between action buttons
+local ARROWS = { gearButton = "gearArrow", lureButton = "lureArrow", journalButton = "journalArrow",
+                 utilityButton = "utilityArrow", settingsButton = "settingsArrow" }
+local TRAYS = { gearButton = "gearPicker", lureButton = "lurePicker", masterChefButton = "masterChefTray",
+                journalButton = "journalPicker", settingsButton = "settingsPicker", utilityButton = "utilityPicker" }
+local SIDE_WAY = { below = "DOWN", above = "UP", left = "LEFT", right = "RIGHT" }
+local TURN = { UP = 0, DOWN = math.pi, LEFT = math.pi / 2, RIGHT = -math.pi / 2 }
+-- Forever Fishing's own drop arrow (to put back)
+local FF_ARROW = { normal = "Interface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up",
+                   pushed = "Interface\\Buttons\\UI-ScrollBar-ScrollDownButton-Down",
+                   lit = "Interface\\Buttons\\UI-ScrollBar-ScrollDownButton-Highlight" }
+-- The older client's flyout art, if this one has no atlases for it
+local CLASSIC_FLYOUT = "Interface\\Buttons\\ActionBarFlyoutButton"
+local CLASSIC_ARROW = { 0.625, 0.984375, 0.7421875, 0.828125, 23, 11 }
+
+local ART
+local function ActionArt()
+    if ART then return ART end
+    local function A(tex) return tex and tex.GetAtlas and tex:GetAtlas() or nil end
+    local b = _G.ActionButton1
+    local box = b and b.FlyoutArrowContainer
+    local a = {
+        normal = A(b and b:GetNormalTexture()), pushed = A(b and b:GetPushedTexture()),
+        lit = A(b and b:GetHighlightTexture()), checked = A(b and b.GetCheckedTexture and b:GetCheckedTexture()),
+        slot = A(b and b.SlotBackground), mask = A(b and b.IconMask),
+        arrow = A(box and box.FlyoutArrowNormal), arrowDown = A(box and box.FlyoutArrowPushed),
+        arrowLit = A(box and box.FlyoutArrowHighlight),
+    }
+    local NAMES = { normal = ICON_FRAME, pushed = ICON_FRAME .. "-Down", lit = ICON_FRAME .. "-Mouseover",
+        checked = ICON_FRAME .. "-Mouseover", slot = ICON_FRAME .. "-Background", mask = ICON_FRAME .. "-Mask",
+        arrow = "UI-HUD-ActionBar-Flyout", arrowDown = "UI-HUD-ActionBar-Flyout-Down",
+        arrowLit = "UI-HUD-ActionBar-Flyout-Mouseover" }
+    for key, name in pairs(NAMES) do
+        if not (a[key] and core.Kit.HasAtlas(a[key])) then a[key] = core.Kit.HasAtlas(name) and name or nil end
+    end
+    a.arrowLit = a.arrowLit or a.arrow
+    a.arrowDown = a.arrowDown or a.arrow
+    ART = a
+    return a
+end
+
+local function SetAtlasOr(tex, atlas)
+    if atlas then tex:SetAtlas(atlas); return true end
+end
+
+-- Button Size: Forever Fishing's 48-unit icons drawn at Blizzard's 45px (at 100%).
+local function ToolScale() return BUTTON_PX / 48 * math.max(50, math.min(150, plugin.db.toolSize or 100)) / 100 end
+local function FlyoutSize() return math.max(20, math.floor(48 * ToolScale() * FLYOUT_SHARE + 0.5)) end
+
+-- Action button art on one of Forever Fishing's buttons (the bar's or a flyout's).
+local function ButtonArt(button, on)
+    local art = ActionArt()
+    local x = button.xuiArt
+    if on and not x then
+        x = {}
+        x.slot = button:CreateTexture(nil, "BACKGROUND", nil, -2)
+        x.slot:SetAllPoints(button)
+        if not SetAtlasOr(x.slot, art.slot) then x.slot:SetColorTexture(0, 0, 0, 0.6) end
+        local function Frame(layer, sub, atlas)
+            if not atlas then return end
+            local t = button:CreateTexture(nil, layer, nil, sub)
+            t:SetAtlas(atlas)
+            t:SetPoint("TOPLEFT", button, "TOPLEFT")
+            t:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 1, 0)   -- Blizzard's 46x45 on a 45 button
+            return t
+        end
+        x.border = Frame("OVERLAY", 2, art.normal)
+        x.pushed = Frame("OVERLAY", 3, art.pushed)
+        x.checked = Frame("OVERLAY", 4, art.checked)
+        x.lit = Frame("HIGHLIGHT", 0, art.lit)
+        if x.pushed then x.pushed:Hide() end
+        if x.checked then x.checked:SetBlendMode("ADD"); x.checked:Hide() end
+        if art.mask and button.CreateMaskTexture then
+            x.mask = button:CreateMaskTexture()
+            x.mask:SetAtlas(art.mask)
+            x.mask:SetAllPoints(button)
+        end
+        button:HookScript("OnMouseDown", function() if styled and x.pushed then x.pushed:Show() end end)
+        button:HookScript("OnMouseUp", function() if x.pushed then x.pushed:Hide() end end)
+        button.xuiArt = x
+    end
+    if not x then return end
+    for _, t in ipairs({ x.slot, x.border, x.lit }) do t:SetShown(on) end
+    if not on then
+        if x.pushed then x.pushed:Hide() end
+        if x.checked then x.checked:Hide() end
+    end
+    Fade(button:GetHighlightTexture(), on)
+    local icon, ffMask = button.icon, button.flyoutIconMask
+    if icon then
+        if ffMask then
+            if on then icon:RemoveMaskTexture(ffMask) else icon:AddMaskTexture(ffMask) end
+        end
+        if x.mask then
+            if on and not x.masked then icon:AddMaskTexture(x.mask); x.masked = true
+            elseif not on and x.masked then icon:RemoveMaskTexture(x.mask); x.masked = false end
+        end
+        if on then
+            if not x.iconPoints then
+                x.iconPoints = {}
+                for i = 1, icon:GetNumPoints() do x.iconPoints[i] = { icon:GetPoint(i) } end
             end
-            if art then
-                local show = on and hasFrame
-                art.border:SetShown(show)
-                if art.mask then
-                    if show and not art.masked then button.icon:AddMaskTexture(art.mask); art.masked = true
-                    elseif not show and art.masked then button.icon:RemoveMaskTexture(art.mask); art.masked = false end
-                end
-                if show then
-                    button.xuiIconPoints = true
-                    button.icon:ClearAllPoints()
-                    button.icon:SetAllPoints(button)
-                elseif button.xuiIconPoints then
-                    -- Forever Fishing's inset (it bleeds under the Quickslot ring)
-                    button.icon:ClearAllPoints()
-                    button.icon:SetPoint("TOPLEFT", button, "TOPLEFT", 2, -3)
-                    button.icon:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -3, 2)
-                    button.xuiIconPoints = nil
+            icon:ClearAllPoints()
+            icon:SetAllPoints(button)
+        elseif x.iconPoints then
+            icon:ClearAllPoints()
+            for _, p in ipairs(x.iconPoints) do icon:SetPoint(unpack(p)) end
+            x.iconPoints = nil
+        end
+    end
+end
+
+local function SetChecked(button, checked)
+    local x = button and button.xuiArt
+    if x and x.checked then x.checked:SetShown(styled and checked and true or false) end
+end
+
+-- The way a button's flyout opens: where its tray last opened, else the way
+-- Forever Fishing would put it (away from the nearer screen edge).
+local function FlyoutWay(ff, field)
+    local tray = ff[TRAYS[field]]
+    if tray and SIDE_WAY[tray.flyoutSide or ""] then return SIDE_WAY[tray.flyoutSide], tray:IsShown() end
+    local button = ff[field]
+    local x, y = button:GetCenter()
+    local s = button:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local ux, uy = UIParent:GetCenter()
+    if ff:GetFishingBarOrientation() == "vertical" then
+        return (x and x * s < ux) and "RIGHT" or "LEFT", false
+    end
+    return (y and y * s < uy) and "UP" or "DOWN", false
+end
+
+local function ArrowSize(atlas)
+    local info = atlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas)
+    if info and info.width and info.width > 0 then return info.width, info.height end
+    return CLASSIC_ARROW[5], CLASSIC_ARROW[6]
+end
+
+local function ArrowArt(tex, atlas, way)
+    local w, h = ArrowSize(atlas)
+    if not SetAtlasOr(tex, atlas) then
+        tex:SetTexture(CLASSIC_FLYOUT)
+        tex:SetTexCoord(unpack(CLASSIC_ARROW, 1, 4))
+    end
+    tex:ClearAllPoints()
+    tex:SetPoint("CENTER")
+    tex:SetSize(w, h)
+    tex:SetRotation(TURN[way] or 0)
+end
+
+-- One arrow on the edge of `owner` pointing `way`; out a little further while open.
+local function PlaceArrow(frame, owner, way, open)
+    local art = ActionArt()
+    local w, h = ArrowSize(art.arrow)
+    local q = math.max(w, h)
+    local d = (open and 5 or 2) + (q - h) / 2   -- the art's tip this far past the button's edge
+    frame:ClearAllPoints()
+    if way == "UP" then frame:SetPoint("TOP", owner, "TOP", 0, d)
+    elseif way == "DOWN" then frame:SetPoint("BOTTOM", owner, "BOTTOM", 0, -d)
+    elseif way == "LEFT" then frame:SetPoint("LEFT", owner, "LEFT", -d, 0)
+    else frame:SetPoint("RIGHT", owner, "RIGHT", d, 0) end
+    return q
+end
+
+local function StyleArrow(ff, field, on)
+    local owner = ff[field]
+    if not owner then return end
+    local arrow = ARROWS[field] and ff[ARROWS[field]]
+    local art = ActionArt()
+    local way, open = FlyoutWay(ff, field)
+    if arrow then
+        local normal, pushed, lit = arrow:GetNormalTexture(), arrow:GetPushedTexture(), arrow:GetHighlightTexture()
+        if on then
+            local q = PlaceArrow(arrow, owner, way, open)
+            arrow:SetSize(q, q)
+            arrow:SetHitRectInsets(-4, -4, -4, -4)
+            if normal then ArrowArt(normal, art.arrow, way) end
+            if pushed then ArrowArt(pushed, art.arrowDown, way) end
+            if lit then ArrowArt(lit, art.arrowLit, way); lit:SetBlendMode("ADD") end
+            arrow.xuiStyled = true
+        elseif arrow.xuiStyled then
+            arrow.xuiStyled = nil
+            arrow:SetSize(30, 30)
+            arrow:SetHitRectInsets(0, 7, 0, 7)
+            arrow:ClearAllPoints()
+            arrow:SetPoint("BOTTOMRIGHT", owner, "BOTTOMRIGHT", 7, -7)
+            for tex, file in pairs({ [normal or false] = FF_ARROW.normal, [pushed or false] = FF_ARROW.pushed,
+                                     [lit or false] = FF_ARROW.lit }) do
+                if tex then
+                    tex:SetTexture(file)
+                    tex:SetTexCoord(0, 1, 0, 1)
+                    tex:SetRotation(0)
+                    tex:ClearAllPoints()
+                    tex:SetAllPoints(arrow)
                 end
             end
         end
+    elseif field == "masterChefButton" then
+        -- Master Chef opens its tray on a click: the arrow is only shown
+        local t = owner.xuiArrow
+        if on and not t then
+            t = CreateFrame("Frame", nil, owner)
+            t:SetFrameLevel(owner:GetFrameLevel() + 2)
+            t.tex = t:CreateTexture(nil, "OVERLAY")
+            owner.xuiArrow = t
+        end
+        if t then
+            if on then
+                local q = PlaceArrow(t, owner, way, open)
+                t:SetSize(q, q)
+                ArrowArt(t.tex, art.arrow, way)
+            end
+            t:SetShown(on)
+        end
+    end
+    SetChecked(owner, on and open)
+end
+
+-- Bar 1's border and dividers round the row, when the icons are one row
+-- side by side (not while the bar slides open, wraps or stands upright).
+local function LayoutBarArt(ff)
+    local tools = ff.toolBar
+    if not tools then return end
+    if not styled or ff.compactBarMotion or ff:GetFishingBarOrientation() == "vertical" then
+        if tools.xuiBarArt then tools.xuiBarArt:Hide() end
+        return
+    end
+    local row = {}
+    for _, field in ipairs(ICON_FIELDS) do
+        local b = ff[field]
+        if b and b:IsShown() and b:GetAlpha() > 0.5 and b:GetCenter() then row[#row + 1] = b end
+    end
+    table.sort(row, function(p, q) return (p:GetCenter()) < (q:GetCenter()) end)
+    for i = 2, #row do
+        local _, y1 = row[i - 1]:GetCenter()
+        local _, y2 = row[i]:GetCenter()
+        if math.abs(y1 - y2) > 1 then   -- wrapped onto two rows
+            if tools.xuiBarArt then tools.xuiBarArt:Hide() end
+            return
+        end
+    end
+    tools.xuiBarArt = tools.xuiBarArt or core:CreateBarArt(tools)
+    tools.xuiBarArt:Layout(row)
+end
+
+local function UpdateTools()
+    local ff = FF()
+    if not (ff and ff.toolBar) or InCombatLockdown() then return end
+    for _, field in ipairs(ICON_FIELDS) do StyleArrow(ff, field, styled) end
+    LayoutBarArt(ff)
+end
+
+-- A flyout tray as Blizzard's spell flyout: its end cap at the far end, the
+-- strip back to the bar. The art is copied off the game's SpellFlyout.
+local function FlyoutSource()
+    local f = _G.SpellFlyout
+    local bg = f and f.Background
+    return (bg and bg.End) or _G.SpellFlyoutBackgroundEnd,
+           (bg and bg.HorizontalBg) or _G.SpellFlyoutHorizontalBackground,
+           (bg and bg.VerticalBg) or _G.SpellFlyoutVerticalBackground
+end
+
+local function CopyArt(dst, src, fallback, coords)
+    local atlas = src and src.GetAtlas and src:GetAtlas()
+    local file = src and src:GetTexture()
+    if atlas then
+        dst:SetAtlas(atlas)
+    elseif file then
+        dst:SetTexture(file)
+        dst:SetTexCoord(src:GetTexCoord())
+    else
+        dst:SetTexture(fallback)
+        if coords then dst:SetTexCoord(unpack(coords)) else dst:SetTexCoord(0, 1, 0, 1) end
+    end
+end
+
+local function TrayArt(tray, on)
+    if not tray then return end
+    local bg = tray.xuiFlyout
+    if on and not bg then
+        bg = { cap = tray:CreateTexture(nil, "BACKGROUND", nil, -1), strip = tray:CreateTexture(nil, "BACKGROUND", nil, -2) }
+        tray.xuiFlyout = bg
+    end
+    if not bg then return end
+    bg.cap:SetShown(on)
+    bg.strip:SetShown(on)
+    if not on then return end
+    local way = SIDE_WAY[tray.flyoutSide or ""] or "DOWN"
+    local capSrc, hSrc, vSrc = FlyoutSource()
+    local upright = way == "UP" or way == "DOWN"
+    CopyArt(bg.cap, capSrc, CLASSIC_FLYOUT, { 0.015625, 0.59375, 0.7421875, 0.9140625 })
+    if upright then
+        CopyArt(bg.strip, vSrc, CLASSIC_FLYOUT .. "-FlyoutMid", { 0, 0.578125, 0, 1 })
+    else
+        CopyArt(bg.strip, hSrc, CLASSIC_FLYOUT .. "-FlyoutMidLeft", { 0, 1, 0, 0.578125 })
+    end
+    local thick = upright and tray:GetWidth() or tray:GetHeight()
+    local sw, sh = 47, 29
+    if capSrc and capSrc.GetSize then
+        local w, h = capSrc:GetSize()
+        if w and w > 0 and h and h > 0 then sw, sh = w, h end
+    end
+    local cap = math.floor(thick * sh / sw + 0.5)
+    bg.cap:SetSize(thick, cap)
+    bg.cap:SetRotation(TURN[way])
+    bg.cap:ClearAllPoints()
+    bg.strip:ClearAllPoints()
+    bg.strip:SetPoint("TOPLEFT", tray, "TOPLEFT")
+    bg.strip:SetPoint("BOTTOMRIGHT", tray, "BOTTOMRIGHT")
+    if way == "UP" then
+        bg.cap:SetPoint("CENTER", tray, "TOP", 0, -cap / 2)
+        bg.strip:SetPoint("TOPLEFT", tray, "TOPLEFT", 0, -cap)
+    elseif way == "DOWN" then
+        bg.cap:SetPoint("CENTER", tray, "BOTTOM", 0, cap / 2)
+        bg.strip:SetPoint("BOTTOMRIGHT", tray, "BOTTOMRIGHT", 0, cap)
+    elseif way == "LEFT" then
+        bg.cap:SetPoint("CENTER", tray, "LEFT", cap / 2, 0)
+        bg.strip:SetPoint("TOPLEFT", tray, "TOPLEFT", cap, 0)
+    else
+        bg.cap:SetPoint("CENTER", tray, "RIGHT", -cap / 2, 0)
+        bg.strip:SetPoint("BOTTOMRIGHT", tray, "BOTTOMRIGHT", -cap, 0)
+    end
+end
+
+local flyoutButtons = {}   -- every flyout button Forever Fishing has made
+
+local function StyleFlyoutButton(button, on)
+    ButtonArt(button, on)
+    Fade(button.flyoutSurface, on)
+    Fade(button.flyoutEdge, on)
+    Fade(button.flyoutSelectionGlow, on)
+    if button.flyoutSelectionGlow then SetChecked(button, on and button.flyoutSelectionGlow:IsShown()) end
+end
+
+-- Position: the tool bar's centre as an offset from the screen's centre, in
+-- UIParent's units, like the fishing bar's.
+local function PlaceTools()
+    local tools, pos = FF().toolBar, plugin.db.toolsPos
+    if not (tools and type(pos) == "table" and pos.x and pos.y) then return end
+    local rel = tools:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    tools:ClearAllPoints()
+    tools:SetPoint("CENTER", UIParent, "CENTER", pos.x / rel, pos.y / rel)
+end
+
+local function SaveTools()
+    local tools = FF().toolBar
+    local x, y = tools:GetCenter()
+    if not x then return end
+    local ux, uy = UIParent:GetCenter()
+    local rel = tools:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    plugin.db.toolsPos = { x = x * rel - ux, y = y * rel - uy }
+end
+
+local function ToolDragStart()
+    local ff = FF()
+    local tools = ff.toolBar
+    if plugin.db.toolsLocked or InCombatLockdown() or not tools then return end
+    if ff.CloseFishingFlyouts then ff:CloseFishingFlyouts() end
+    tools.xuiMoving = true
+    GameTooltip:Hide()
+    tools:StartMoving()
+end
+
+local function ToolDragStop()
+    local ff = FF()
+    local tools = ff.toolBar
+    if not (tools and tools.xuiMoving) then return end
+    tools.xuiMoving = nil
+    tools:StopMovingOrSizing()
+    SaveTools()
+    PlaceTools()
+    if ff.ApplyFishingBarPresentation then ff:ApplyFishingBarPresentation() end
+    UpdateTools()
+end
+
+local function StyleTools(on)
+    local ff = FF()
+    local tools = ff.toolBar
+    if not tools then return end
+    for _, field in ipairs(ICON_FIELDS) do
+        local button = ff[field]
+        if button then
+            ButtonArt(button, on)
+            Fade(button.quickslotBorder, on)
+            Fade(button.activeFlyoutGlow, on)
+            Fade(button.activeFlyoutEdge, on)
+            if on then
+                SetScript(button, "OnDragStart", ToolDragStart)
+                SetScript(button, "OnDragStop", ToolDragStop)
+            else
+                RestoreScripts(button)
+            end
+        end
+    end
+    for _, button in ipairs(flyoutButtons) do StyleFlyoutButton(button, on) end
+    for _, name in pairs(TRAYS) do TrayArt(ff[name], on) end
+    if on then
+        if not plugin.db.toolsPos then
+            SavePoints(tools)
+            SaveTools()   -- where Forever Fishing has it, kept there through the rescale
+        end
+        tools.xuiScale = tools.xuiScale or tools:GetScale()
+        if math.abs(tools:GetScale() - ToolScale()) > 0.001 then tools:SetScale(ToolScale()) end
+        PlaceTools()
+    else
+        if tools.xuiScale then tools:SetScale(tools.xuiScale); tools.xuiScale = nil end
+        RestorePoints(tools)
+    end
+    -- the icons' spacing and the flyouts' size follow (see Hook)
+    if ff.ApplyIconBarSpacing then ff:ApplyIconBarSpacing() end
+    UpdateTools()
+end
+
+-- Hooks into Forever Fishing's tool bar (once): its spacing and flyout grid
+-- answered by us while styled, its flyout buttons and trays restyled as
+-- they are made and placed, the arrows kept pointing the right way.
+local function HookTools(ff)
+    local layout = ff.GetFishingFlyoutLayout
+    if layout then
+        ff.GetFishingFlyoutLayout = function(self, kind)
+            local v = layout(self, kind)
+            if styled and type(v) == "table" then
+                v.size, v.spacing, v.columns, v.scale = FlyoutSize(), BAR_GAP, 1, 1   -- one strip, as Blizzard's
+            end
+            return v
+        end
+    end
+    local spacing = ff.GetIconBarSpacing
+    if spacing then
+        ff.GetIconBarSpacing = function(self)
+            if styled then return BAR_GAP end
+            return spacing(self)
+        end
+    end
+    if ff.StyleFishingFlyoutIcon then
+        hooksecurefunc(ff, "StyleFishingFlyoutIcon", function(_, button)
+            flyoutButtons[#flyoutButtons + 1] = button
+            if styled then StyleFlyoutButton(button, true) end
+        end)
+    end
+    if ff.SetFishingFlyoutSelectionGlow then
+        hooksecurefunc(ff, "SetFishingFlyoutSelectionGlow", function(_, button, selected)
+            if not styled then return end
+            Fade(button.flyoutSelectionGlow, true)
+            SetChecked(button, selected)
+        end)
+    end
+    if ff.PositionFishingFlyout then
+        hooksecurefunc(ff, "PositionFishingFlyout", function(_, panel)
+            if styled then TrayArt(panel, true) end
+            UpdateTools()
+        end)
+    end
+    for _, name in ipairs({ "ApplyFishingBarPresentation", "SyncFishingFlyoutState", "FinishFishingBarTransition" }) do
+        if ff[name] then hooksecurefunc(ff, name, function() if styled then UpdateTools() end end) end
     end
 end
 
@@ -751,13 +1178,14 @@ local function Style()
     HookStatus(ff.castButton)
     StyleBar(on)
     StyleKey(on)
-    StyleIcons(on)
+    StyleTools(on)
 end
 
 local function Hook()
     local ff = FF()
     if hooked or not ff then return end
     hooked = true
+    HookTools(ff)
     if ff.UpdateFishingVisibilityRoot then
         hooksecurefunc(ff, "UpdateFishingVisibilityRoot", function(self)
             local root = self.visibilityRoot
@@ -824,6 +1252,17 @@ function plugin:BuildSettings(page)
         if ff and ff.ResetFishingLayouts and not InCombatLockdown() then ff:ResetFishingLayouts() end
         core:SettingsChanged()
     end)
+    page:Header("Tool Bar")
+    page:Slider({ key = "toolSize", label = "Button Size", icon = "INV_Misc_Gear_01", min = 50, max = 150, step = 5, format = "%d%%",
+        description = "The tool bar's buttons and their flyouts. 100% is Blizzard's own action button size." })
+    page:Checkbox({ key = "toolsLocked", label = "Lock Tool Bar", icon = "INV_Misc_Key_03",
+        description = "Off: drag any of its buttons with the left mouse button to put the tool bar anywhere. (Forever Fishing's own Shift, Alt and Ctrl drags are off while this style is on.)" })
+    page:Button("Reset Tool Bar Position", function()
+        plugin.db.toolsPos = nil
+        local ff = FF()
+        if ff and ff.ResetFishingLayouts and not InCombatLockdown() then ff:ResetFishingLayouts() end
+        core:SettingsChanged()
+    end)
     page:Header("Content Box")
     page:Slider({ key = "boxOpacity", label = "Background", icon = "INV_Fabric_Linen_01", min = 0, max = 100, step = 5, format = "%d%%",
         description = "How solid the tooltip-style box under the header is." })
@@ -850,32 +1289,3 @@ core:RegisterCommand("fishing", function()
             inset.left, inset.close))
     end
 end, "Check the Forever Fishing module can see Forever Fishing (testing)")
-
--- /xui microprobe: the micro menu's art (for the icon bar), saved to
--- XpieUIForeverDB.microProbe; /reload, then it can be read from the
--- SavedVariables file.
-core:RegisterCommand("microprobe", function()
-    local out = {}
-    local function Dump(label, frame, depth)
-        if not frame or depth > 2 then return end
-        local w, h = frame:GetSize()
-        out[#out + 1] = ("%s%s [%s] %dx%d scale %.2f"):format(("  "):rep(depth), label, frame:GetObjectType(), w, h, frame:GetScale())
-        for _, r in ipairs({ frame:GetRegions() }) do
-            if r:IsObjectType("Texture") then
-                local rw, rh = r:GetSize()
-                local layer, sub = r:GetDrawLayer()
-                out[#out + 1] = ("%s  tex atlas=%s file=%s %dx%d %s/%s shown=%s alpha=%.2f"):format(("  "):rep(depth),
-                    tostring(r:GetAtlas()), tostring(r:GetTexture()), rw, rh, tostring(layer), tostring(sub),
-                    tostring(r:IsShown()), r:GetAlpha())
-            end
-        end
-        for i, child in ipairs({ frame:GetChildren() }) do
-            if i <= 3 or depth == 0 then Dump(child:GetName() or ("child" .. i), child, depth + 1) end
-        end
-    end
-    Dump("MicroMenuContainer", _G.MicroMenuContainer, 0)
-    Dump("MicroMenu", _G.MicroMenu, 0)
-    Dump("CharacterMicroButton", _G.CharacterMicroButton, 0)
-    XpieUIForeverDB.microProbe = out
-    core:Print(("Micro menu probe: %d lines saved. /reload, then tell Claude."):format(#out))
-end, "Save the micro menu's art for the Fishing icon bar (testing)")

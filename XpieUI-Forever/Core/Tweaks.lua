@@ -259,6 +259,33 @@ local function HideDivider(d)
     for _, t in pairs(d) do t:Hide() end
 end
 
+-- Shared (modules use it for bars of their own): action bar 1's border and
+-- dividers round a horizontal row of buttons. art:Layout(buttons) draws
+-- the border from the first button to the last and a divider before each
+-- button after the first; art:Hide() hides it. Drawn under the buttons.
+function addon:CreateBarArt(parent)
+    local a = { frame = CreateFrame("Frame", nil, parent), dividers = {} }
+    a.border = a.frame:CreateTexture(nil, "BACKGROUND")
+    function a:Layout(buttons)
+        local first, last = buttons[1], buttons[#buttons]
+        if not first then self.frame:Hide(); return end
+        self.frame:SetFrameLevel(math.max(0, first:GetFrameLevel() - 1))
+        self.border:SetAtlas(FRAME_ATLAS)
+        self.border:ClearAllPoints()
+        self.border:SetPoint("TOPLEFT", first, "TOPLEFT", -6, 6)
+        self.border:SetPoint("BOTTOMRIGHT", last, "BOTTOMRIGHT", 4, -5)
+        local k = 0
+        for i = 2, #buttons do
+            k = k + 1
+            PlaceDivider(Divider(self, k), buttons[i], true)
+        end
+        for i = k + 1, #self.dividers do HideDivider(self.dividers[i]) end
+        self.frame:Show()
+    end
+    function a:Hide() self.frame:Hide() end
+    return a
+end
+
 -- One button: bar 1's slot and icon frame, or the game's own art back.
 local function ButtonArt(button, on)
     local normal = button.GetNormalTexture and button:GetNormalTexture()
