@@ -51,8 +51,8 @@ local ICON_FIELDS = { "gearButton", "lureButton", "masterChefButton", "journalBu
 local PAD = 6                -- content inset in the box (Zygor's LIST_PAD)
 local FISH = 32              -- the fish icon (Forever Fishing draws it at 64)
 local KEY_W, KEY_H = 84, 22  -- the Fishing Key (UIPanelButtonTemplate's height)
-local TEXT_DEFAULT = 12       -- text size until it's measured off Zygor
-local TextSize               -- below: the Zygor module's step text size, in our units
+local TEXT_DEFAULT = 11       -- Text Size's default
+local TextSize               -- below: the Text Size setting
 
 -- One item per row, top down (y of each row's top, px), spaced for the text
 -- size, under a casting note of `lines` lines:
@@ -70,14 +70,9 @@ local function Geometry(lines)
     g.height = -g.timer + 9 + PAD
     return g
 end
--- The header's close button and title, as the Zygor module's.
-local CLOSE_SIZE = 20
--- How far the header reaches past the box on each side, and the close
--- button's gap from the header's right end: measured off the Zygor module's
--- window when it shows (so the two overlay exactly), saved, else these
--- (Zygor's defaults: panel padding 6 plus its list's skin inset).
-local INSET_DEFAULT = { left = 9, right = 7, close = 13 }
-local TITLE_LEFT, TITLE_RIGHT = 7, 7 + 20 + 6
+-- The header's close button and title: the shell's standard (core.HEADER_BOX).
+local CLOSE_SIZE = core.HEADER_BOX.closeSize
+local TITLE_LEFT, TITLE_RIGHT = core.HEADER_BOX.titleLeft, core.HEADER_BOX.titleRight
 local CloseArt, HeaderInsets, HeaderAnchor
 local GOLD_LABEL = "Gold per hour:"
 local KEY_LABEL = "Fishing Key"
@@ -110,6 +105,7 @@ local plugin = core:RegisterPlugin("fishing", {
         locked     = false,         -- Lock Bar; barPos = { x, y } once dragged (nil: where Forever Fishing put it)
         boxOpacity = 80,            -- the content box's background, %
         boxBorder  = 100,           -- its border, %
+        textSize   = 11,            -- the rows' text (Blizzard's font): match Zygor's Font Size for the same look
         panel      = PANEL_DEFAULTS,
     },
 })
@@ -406,30 +402,12 @@ CloseArt = function(close, on)
     art.hover:SetShown(on)
 end
 
--- The header's reach past the box, as on the Zygor module's window: its
--- header bar's ends against its step-list box's, and its close button's gap
--- from the header's right end, in our units.
+-- The header's reach past the box and the close button's gap from the
+-- header's right end: the shell's standard (core.HEADER_BOX), shared by every
+-- module without one reading another's frames.
 function HeaderInsets()
-    local z = core:GetPlugin("zygor")
-    local hf = z and z.panel and z.panel.headerFrame
-    local box = z and z.listBox and z.listBox.frame
-    local zf = _G.ZGV and _G.ZGV.Frame
-    local zclose = zf and zf.Controls and zf.Controls.CloseButton
-    local cast = FF().castButton
-    if hf and box and hf:IsVisible() and box:IsVisible() and hf:GetLeft() and box:GetLeft() and cast then
-        local function X(f, edge) return (edge == "left" and f:GetLeft() or f:GetRight()) * f:GetEffectiveScale() end
-        local unit = cast:GetEffectiveScale()
-        local m = {
-            left = (X(box, "left") - X(hf, "left")) / unit,
-            right = (X(hf, "right") - X(box, "right")) / unit,
-            close = (zclose and zclose:IsVisible() and zclose:GetRight())
-                and (X(hf, "right") - X(zclose, "right")) / unit or INSET_DEFAULT.close,
-        }
-        for k, v in pairs(m) do m[k] = math.floor(v * 10 + 0.5) / 10 end
-        if m.left >= 0 and m.right >= 0 and m.left < 60 and m.right < 60 then plugin.db.headerInset = m end
-    end
-    local saved = plugin.db.headerInset
-    return type(saved) == "table" and saved.left and saved or INSET_DEFAULT
+    local s = core.HEADER_BOX
+    return { left = s.reach, right = s.reach, close = s.close }
 end
 
 -- A frame on the cast button the header bar lies over: the box's width plus
@@ -463,18 +441,10 @@ local function Rows(cast)
     cast.xuiKeyLabel:SetText(KEY_LABEL)
 end
 
--- Zygor's step text size (its fontsize option, drawn at its window's
--- scale), in the cast button's units, so both render the same on screen.
--- Saved, for when Zygor isn't showing.
+-- The bar's own Text Size setting. Zygor's steps use the same font, so the
+-- same number (Zygor's own font size option, at Size 100%) draws the same.
 TextSize = function()
-    local ZGV, cast = _G.ZGV, FF().castButton
-    local zf = ZGV and ZGV.Frame
-    local fs = ZGV and ZGV.db and ZGV.db.profile and tonumber(ZGV.db.profile.fontsize)
-    if fs and zf and cast and zf:GetEffectiveScale() > 0 and cast:GetEffectiveScale() > 0 then
-        local size = math.floor(fs * zf:GetEffectiveScale() / cast:GetEffectiveScale() * 10 + 0.5) / 10
-        if size >= 6 and size <= 40 then plugin.db.textSize = size end
-    end
-    return tonumber(plugin.db.textSize) or TEXT_DEFAULT
+    return math.max(7, math.min(17, tonumber(plugin.db.textSize) or TEXT_DEFAULT))
 end
 
 -- Every row's text at that size, in Blizzard's font (the Zygor module's
@@ -806,6 +776,9 @@ function plugin:OnTargetLoaded()
     if self.db.panel then core.CopyDefaults(self.db.panel, PANEL_DEFAULTS) end
     -- The first preview kept a body-only panel; the header-and-box layout
     -- wants the header on and the panel's own body clear.
+    -- An earlier build measured these off the Zygor module; no module reads another's now.
+    self.db.headerInset = nil
+    if self.db.textSize then self.db.textSize = math.floor(self.db.textSize + 0.5) end
     if not self.db.layoutV2 then
         self.db.layoutV2 = true
         local p = self.db.panel
@@ -841,6 +814,8 @@ function plugin:BuildSettings(page)
     page:Header("Fishing Bar")
     page:Slider({ key = "width", label = "Width", icon = "INV_Fishingpole_02", min = 180, max = 600, step = 1, format = "%d px",
         description = "The fishing bar's width (1px steps, to match the window above it). The casting note wraps to two lines when it doesn't fit." })
+    page:Slider({ key = "textSize", label = "Text Size", icon = "INV_Misc_Book_09", min = 7, max = 17, step = 1, format = "%d",
+        description = "The bar's text, in Blizzard's font. Zygor's steps use the same font: set this to the same number as Zygor's own font size and, at Size 100%, they draw the same." })
     page:Checkbox({ key = "locked", label = "Lock Bar", icon = "INV_Misc_Key_03",
         description = "Off: drag the fishing bar with the left mouse button to put it anywhere. (Forever Fishing's own Ctrl, Shift and Alt drags are off while this style is on.)" })
     page:Button("Reset Bar Position", function()
@@ -871,8 +846,8 @@ core:RegisterCommand("fishing", function()
         tostring(cast and cast.xuiTimer and (cast.xuiTimer.fillAtlas or "classic texture") or "-")))
     if ff and cast then
         local inset = HeaderInsets()
-        core:Print(("  text %.1f (%s); header past the box: left %.1f, right %.1f, close %.1f from the right end (%s)"):format(TextSize(), plugin.db.textSize and "Zygor's step size" or "default",
-            inset.left, inset.right, inset.close, plugin.db.headerInset and "measured off Zygor" or "defaults"))
+        core:Print(("  text %d; header past the box %d px each side, close %d px in from its right end (the shell standard)"):format(TextSize(),
+            inset.left, inset.close))
     end
 end, "Check the Forever Fishing module can see Forever Fishing (testing)")
 

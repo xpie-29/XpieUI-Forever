@@ -66,6 +66,16 @@ local function TooltipBorderColor()
     return 1, 1, 1
 end
 
+-- The standard header-over-box layout every module follows (no module reads
+-- another's frames: a player may run any one alone). A tracker header bar
+-- sits over a tooltip-style content box and reaches `reach` px past it on
+-- each side (the panel padding: the Zygor module's header lies over Zygor's
+-- title bar, padded 6, and its step list box is the title bar's width). Its
+-- close button is Blizzard's red exit art, `closeSize` px, `close` px in
+-- from the header's right end (7 past the padding), its title in from the
+-- ends by `titleLeft` / `titleRight`.
+addon.HEADER_BOX = { reach = 6, close = 13, closeSize = 20, titleLeft = 7, titleRight = 7 + 20 + 6 }
+
 addon.PANEL_DEFAULTS = {
     look    = "tracker",
     title   = "",    -- header bar text; "" for none (plugins set their own)
