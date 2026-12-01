@@ -1262,6 +1262,26 @@ local function HookBar(ff)
     end
 end
 
+-- Alt+Z: Forever Fishing's windows (tool bar, flyouts, Journal, Settings) hang
+-- from a root kept apart from UIParent so they stay up when it hides the UI
+-- itself while fishing. When the player hides the UI (Alt+Z) they go with it.
+local rootHooked = false
+local function SyncRootWithUI()
+    local ff = FF()
+    local root = ff and ff.visibilityRoot
+    if not root then return end
+    Fade(root, not UIParent:IsShown() and not ff.fishingUIHiddenByAddon)
+end
+
+local function HookRoot()
+    if rootHooked then return end
+    rootHooked = true
+    -- After Forever Fishing's own UIParent hooks have said whether the hide is theirs
+    local function Later() C_Timer.After(0, SyncRootWithUI) end
+    UIParent:HookScript("OnShow", Later)
+    UIParent:HookScript("OnHide", Later)
+end
+
 local function IsFishing()
     local ff = FF()
     return ff and ff.IsFishingSessionOpen and ff:IsFishingSessionOpen() or false
@@ -1311,6 +1331,7 @@ local function Style()
     ApplySize()
     if not (ff.castButton and ff.bar) then return end   -- not built yet (InitializeUI)
     HookBar(ff)
+    HookRoot()
     HideWindow()
     SyncPublisher()
     if not on and not styled then return end
