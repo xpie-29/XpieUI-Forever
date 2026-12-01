@@ -51,7 +51,16 @@ local ICON_FIELDS = { "gearButton", "lureButton", "masterChefButton", "journalBu
 local PAD = 8
 local FISH = 32              -- the fish icon (Forever Fishing draws it at 64)
 local KEY_W, KEY_H = 84, 22  -- the Fishing Key (UIPanelButtonTemplate's height)
-local HEIGHT = 70
+-- One item per row, top down (y of each row's top, px):
+local ROW_SKILL = -PAD                 -- 1: fishing skill (beside the fish icon)
+local ROW_GOLD = -PAD - 18             -- 2: "Gold per hour:" and its value (beside the icon)
+local ROW_STATUS = -PAD - FISH - 6     -- 3: the casting note, full width, up to two lines
+local STATUS_H = 26
+local ROW_KEY = ROW_STATUS - STATUS_H - 4   -- 4: "Fishing Key" and its button
+local ROW_TIMER = ROW_KEY - KEY_H - 6       -- 5: the cast bar
+local HEIGHT = -ROW_TIMER + 9 + PAD
+local GOLD_LABEL = "Gold per hour:"
+local KEY_LABEL = "Fishing Key"
 local TIMER_H = 9
 local FF_TRACK_W = 418       -- Forever Fishing's timer track (its fill = 418 * fraction)
 local TEXT_X = PAD + FISH + 8
@@ -174,7 +183,7 @@ local function FishIcon(cast)
     end
 end
 
-local function Width() return math.max(260, math.min(600, plugin.db.width or 340)) end
+local function Width() return math.max(180, math.min(600, plugin.db.width or 260)) end
 
 -- ---------------------------------------------------------------------------
 -- Size: the parent of every Forever Fishing window, scaled after Forever
@@ -295,26 +304,58 @@ end
 -- Layout of the content box (the cast button), re-run when Forever Fishing
 -- moves the status text.
 -- ---------------------------------------------------------------------------
-local function TextWidth(cast)
-    local gold = cast.fishingGold
-    return Width() - TEXT_X - PAD - KEY_W - 8 - ((gold and gold:IsShown()) and 64 or 0)
+local function TextWidth()
+    return Width() - TEXT_X - PAD
+end
+
+-- Row 2's value: Forever Fishing's gold per hour after our label, or a dash
+-- while it has nothing to show (it hides its own then).
+local function PlaceGold(cast)
+    local gold, row = cast.fishingGold, cast.xuiGoldRow
+    if not (gold and row) then return end
+    Place(gold, "LEFT", row.label, "RIGHT", 4, 0)
+    guard = true
+    gold:SetWidth(math.max(20, TextWidth() - row.label:GetStringWidth() - 4))
+    if gold.text then gold.text:SetJustifyH("LEFT") end
+    guard = false
+    row.none:SetShown(styled and not gold:IsShown())
 end
 
 local function LayoutStatus(cast)
     if not styled then return end
     local iconShown = cast.statusIcon and cast.statusIcon:IsShown()
-    local x = TEXT_X + (iconShown and (STATUS_ICON + 4) or 0)
+    local x = PAD + (iconShown and (STATUS_ICON + 4) or 0)
     guard = true
     if cast.statusIcon then
         cast.statusIcon:ClearAllPoints()
-        cast.statusIcon:SetPoint("TOPLEFT", cast, "TOPLEFT", TEXT_X, -27)
+        cast.statusIcon:SetPoint("TOPLEFT", cast, "TOPLEFT", PAD, ROW_STATUS + 1)
         cast.statusIcon:SetSize(STATUS_ICON, STATUS_ICON)
     end
     cast.hint:ClearAllPoints()
-    cast.hint:SetPoint("TOPLEFT", cast, "TOPLEFT", x, -28)
+    cast.hint:SetPoint("TOPLEFT", cast, "TOPLEFT", x, ROW_STATUS)
     cast.hint:SetWidth(Width() - x - PAD)
-    cast.hint:SetHeight(26)
+    cast.hint:SetHeight(STATUS_H)
     guard = false
+end
+
+-- Our labels for rows 2 and 4.
+local function Rows(cast)
+    if cast.xuiGoldRow then return end
+    local gold = { label = cast:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall") }
+    gold.label:SetText(GOLD_LABEL)
+    gold.none = cast:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    gold.none:SetText("-")
+    gold.none:SetPoint("LEFT", gold.label, "RIGHT", 4, 0)
+    cast.xuiGoldRow = gold
+    cast.xuiKeyLabel = cast:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    cast.xuiKeyLabel:SetText(KEY_LABEL)
+end
+
+local function ShowRows(cast, on)
+    if not cast.xuiGoldRow then return end
+    cast.xuiGoldRow.label:SetShown(on)
+    cast.xuiGoldRow.none:SetShown(on and not (cast.fishingGold and cast.fishingGold:IsShown()))
+    cast.xuiKeyLabel:SetShown(on)
 end
 
 local function Layout()
@@ -333,24 +374,32 @@ local function Layout()
         Place(fish, "TOPLEFT", cast, "TOPLEFT", PAD, -PAD)
         fish:SetSize(FISH, FISH)
     end
-    Place(cast.label, "TOPLEFT", cast, "TOPLEFT", TEXT_X, -PAD - 2)
+    Rows(cast)
+    -- row 1: skill
+    Place(cast.label, "TOPLEFT", cast, "TOPLEFT", TEXT_X, ROW_SKILL - 1)
     guard = true
-    cast.label:SetWidth(TextWidth(cast))
+    cast.label:SetWidth(TextWidth())
     guard = false
+    -- row 2: gold per hour
+    cast.xuiGoldRow.label:ClearAllPoints()
+    cast.xuiGoldRow.label:SetPoint("TOPLEFT", cast, "TOPLEFT", TEXT_X, ROW_GOLD - 2)
+    PlaceGold(cast)
+    -- row 3: casting note
+    LayoutStatus(cast)
+    -- row 4: Fishing Key
+    cast.xuiKeyLabel:ClearAllPoints()
+    cast.xuiKeyLabel:SetPoint("LEFT", cast, "TOPLEFT", PAD, ROW_KEY - KEY_H / 2)
     if bind then
-        Place(bind, "TOPRIGHT", cast, "TOPRIGHT", -PAD, -PAD)
+        Place(bind, "TOPRIGHT", cast, "TOPRIGHT", -PAD, ROW_KEY)
         bind:SetSize(KEY_W, KEY_H)
     end
-    if cast.fishingGold then
-        Place(cast.fishingGold, "TOPRIGHT", cast, "TOPRIGHT", -PAD - KEY_W - 8, -PAD - 3)
-        cast.fishingGold:SetWidth(60)
-    end
-    LayoutStatus(cast)
+    ShowRows(cast, true)
 
+    -- row 5: the cast bar
     local timer = TimerBar(cast)
     timer:ClearAllPoints()
-    timer:SetPoint("BOTTOMLEFT", cast, "BOTTOMLEFT", PAD + 2, PAD)
-    timer:SetPoint("BOTTOMRIGHT", cast, "BOTTOMRIGHT", -PAD - 2, PAD)
+    timer:SetPoint("TOPLEFT", cast, "TOPLEFT", PAD + 2, ROW_TIMER)
+    timer:SetPoint("TOPRIGHT", cast, "TOPRIGHT", -PAD - 2, ROW_TIMER)
     timer:SetHeight(TIMER_H)
     timer:SetFrameLevel(cast:GetFrameLevel() + 2)
     if cast.fishingProgressFill then timer:SetShown(cast.fishingProgressFill:IsShown()) end
@@ -435,6 +484,8 @@ local function StyleBar(on)
         if cast.xuiLabelFont then cast.label:SetFontObject(cast.xuiLabelFont); cast.label:SetTextColor(1, 0.84, 0.52) end
         if cast.xuiHintFont then cast.hint:SetFontObject(cast.xuiHintFont) end
         if cast.xuiTimer then cast.xuiTimer:Hide() end
+        ShowRows(cast, false)
+        if cast.fishingGold and cast.fishingGold.text then cast.fishingGold.text:SetJustifyH("RIGHT") end
         if cast.fishingSeconds and cast.xuiTimer then cast.fishingSeconds:SetParent(cast) end
         for _, region in ipairs({ cast.label, cast.hint, cast.statusIcon, cast.fishingGold, cast.fishingSeconds,
                                   ff.bindButton, ff.closeButton, cast.xuiFish }) do
@@ -461,16 +512,15 @@ local function HookStatus(cast)
         hooksecurefunc(cast.statusIcon, "SetShown", Again)
     end
     hooksecurefunc(cast.label, "SetWidth", function(self)
-        if styled and not guard then guard = true; self:SetWidth(TextWidth(cast)); guard = false end
+        if styled and not guard then guard = true; self:SetWidth(TextWidth()); guard = false end
     end)
     local gold = cast.fishingGold
     if gold then
-        local function Relabel() if styled then guard = true; cast.label:SetWidth(TextWidth(cast)); guard = false end end
-        gold:HookScript("OnShow", Relabel)
-        gold:HookScript("OnHide", Relabel)
-        hooksecurefunc(gold, "SetPoint", function()
-            if styled and not guard then Place(gold, "TOPRIGHT", cast, "TOPRIGHT", -PAD - KEY_W - 8, -PAD - 3) end
-        end)
+        local function Again() if styled and not guard then PlaceGold(cast) end end
+        gold:HookScript("OnShow", Again)
+        gold:HookScript("OnHide", Again)
+        hooksecurefunc(gold, "SetPoint", Again)
+        hooksecurefunc(gold, "SetWidth", Again)
     end
 end
 
@@ -639,8 +689,8 @@ function plugin:BuildSettings(page)
         description = "Every Forever Fishing window (bar, icons, Settings, Journal) together. After a change, windows drift toward the screen's centre until a /reload puts them back in place.",
     })
     page:Header("Fishing Bar")
-    page:Slider({ key = "width", label = "Width", icon = "INV_Fishingpole_02", min = 260, max = 600, step = 10, format = "%d px",
-        description = "The fishing bar's width. Its status line wraps to two lines when it doesn't fit." })
+    page:Slider({ key = "width", label = "Width", icon = "INV_Fishingpole_02", min = 180, max = 600, step = 1, format = "%d px",
+        description = "The fishing bar's width (1px steps, to match the window above it). The casting note wraps to two lines when it doesn't fit." })
     page:Checkbox({ key = "locked", label = "Lock Bar", icon = "INV_Misc_Key_03",
         description = "Off: drag the fishing bar with the left mouse button to put it anywhere. (Forever Fishing's own Ctrl, Shift and Alt drags are off while this style is on.)" })
     page:Button("Reset Bar Position", function()
