@@ -51,18 +51,24 @@ local ICON_FIELDS = { "gearButton", "lureButton", "masterChefButton", "journalBu
 local PAD = 6                -- content inset in the box (Zygor's LIST_PAD)
 local FISH = 32              -- the fish icon (Forever Fishing draws it at 64)
 local KEY_W, KEY_H = 84, 22  -- the Fishing Key (UIPanelButtonTemplate's height)
--- One item per row, top down (y of each row's top, px):
-local ROW_SKILL = -PAD                 -- 1: fishing skill (beside the fish icon)
-local ROW_GOLD = -PAD - 18             -- 2: "Gold per hour:" and its value (beside the icon)
-local ROW_STATUS = -PAD - FISH - 6     -- 3: the casting note, full width
-local LINE_H = 13                      -- a casting note line (one, or two when it wraps)
-local SKILL_FONT = 10 / 9              -- row 1 a size up from GameFontNormal as it shows here
--- Rows 4 (Fishing Key) and 5 (cast bar) and the height, under a casting
--- note of `lines` lines.
-local function Rows45(lines)
-    local key = ROW_STATUS - LINE_H * lines - 6
-    local timer = key - KEY_H - 6
-    return key, timer, -timer + 9 + PAD
+local TEXT_DEFAULT = 12       -- text size until it's measured off Zygor
+local TextSize               -- below: the Zygor module's step text size, in our units
+
+-- One item per row, top down (y of each row's top, px), spaced for the text
+-- size, under a casting note of `lines` lines:
+--   1 skill and 2 "Gold per hour:" beside the fish icon, 3 the casting note
+--   full width, 4 "Fishing Key" and its button, 5 the cast bar.
+local function Geometry(lines)
+    local size = TextSize()
+    local line = math.ceil(size + 3)
+    local g = { size = size, line = line }
+    g.skill = -PAD
+    g.gold = g.skill - line - 2
+    g.status = math.min(g.gold - line, -PAD - FISH) - 6
+    g.key = g.status - line * lines - 6
+    g.timer = g.key - KEY_H - 6
+    g.height = -g.timer + 9 + PAD
+    return g
 end
 -- The header's close button and title, as the Zygor module's.
 local CLOSE_SIZE = 20
@@ -345,17 +351,18 @@ local function LayoutStatus(cast, fromLayout)
     local x = PAD + (iconShown and (STATUS_ICON + 4) or 0)
     local width = Width() - x - PAD
     local lines = cast.xuiLines or 1
+    local g = Geometry(lines)
     guard = true
     if cast.statusIcon then
         cast.statusIcon:ClearAllPoints()
-        cast.statusIcon:SetPoint("TOPLEFT", cast, "TOPLEFT", PAD, ROW_STATUS + 2)
+        cast.statusIcon:SetPoint("LEFT", cast, "TOPLEFT", PAD, g.status - g.line / 2)
         cast.statusIcon:SetSize(STATUS_ICON, STATUS_ICON)
     end
     cast.hint:ClearAllPoints()
-    cast.hint:SetPoint("TOPLEFT", cast, "TOPLEFT", x, ROW_STATUS)
+    cast.hint:SetPoint("TOPLEFT", cast, "TOPLEFT", x, g.status)
     cast.hint:SetWidth(width)
     cast.hint:SetWordWrap(lines > 1)
-    cast.hint:SetHeight(LINE_H * lines)
+    cast.hint:SetHeight(g.line * lines)
     guard = false
     local want = (cast.hint:GetStringWidth() or 0) > width + 1 and 2 or 1
     if want ~= lines and not fromLayout and not InCombatLockdown() then
@@ -456,6 +463,33 @@ local function Rows(cast)
     cast.xuiKeyLabel:SetText(KEY_LABEL)
 end
 
+-- Zygor's step text size (its fontsize option, drawn at its window's
+-- scale), in the cast button's units, so both render the same on screen.
+-- Saved, for when Zygor isn't showing.
+TextSize = function()
+    local ZGV, cast = _G.ZGV, FF().castButton
+    local zf = ZGV and ZGV.Frame
+    local fs = ZGV and ZGV.db and ZGV.db.profile and tonumber(ZGV.db.profile.fontsize)
+    if fs and zf and cast and zf:GetEffectiveScale() > 0 and cast:GetEffectiveScale() > 0 then
+        local size = math.floor(fs * zf:GetEffectiveScale() / cast:GetEffectiveScale() * 10 + 0.5) / 10
+        if size >= 6 and size <= 40 then plugin.db.textSize = size end
+    end
+    return tonumber(plugin.db.textSize) or TEXT_DEFAULT
+end
+
+-- Every row's text at that size, in Blizzard's font (the Zygor module's
+-- steps use it too); labels gold, values white.
+local function TextFonts(cast, size)
+    local font = STANDARD_TEXT_FONT
+    for _, fs in ipairs({ cast.label, cast.hint, cast.xuiGoldRow.label, cast.xuiGoldRow.none, cast.xuiKeyLabel,
+                          cast.fishingGold and cast.fishingGold.text }) do
+        if fs then
+            local _, _, flags = fs:GetFont()
+            fs:SetFont(font, size, flags or "")
+        end
+    end
+end
+
 local function ShowRows(cast, on)
     if not cast.xuiGoldRow then return end
     cast.xuiGoldRow.label:SetShown(on)
@@ -467,12 +501,13 @@ Layout = function()
     local ff = FF()
     local cast, bar, bind, close = ff.castButton, ff.bar, ff.bindButton, ff.closeButton
     local w = Width()
-    local ROW_KEY, ROW_TIMER, HEIGHT = Rows45(cast.xuiLines or 1)
+    local g = Geometry(cast.xuiLines or 1)
+    local ROW_KEY, ROW_TIMER = g.key, g.timer
     SavePoints(cast)
     SavePoints(bar)
     guard = true
-    bar:SetSize(w, HEIGHT)
-    cast:SetSize(w, HEIGHT)
+    bar:SetSize(w, g.height)
+    cast:SetSize(w, g.height)
     guard = false
 
     local fish = FishIcon(cast)
@@ -481,14 +516,15 @@ Layout = function()
         fish:SetSize(FISH, FISH)
     end
     Rows(cast)
+    TextFonts(cast, g.size)
     -- row 1: skill
-    Place(cast.label, "TOPLEFT", cast, "TOPLEFT", TEXT_X, ROW_SKILL - 1)
+    Place(cast.label, "TOPLEFT", cast, "TOPLEFT", TEXT_X, g.skill)
     guard = true
     cast.label:SetWidth(TextWidth())
     guard = false
     -- row 2: gold per hour
     cast.xuiGoldRow.label:ClearAllPoints()
-    cast.xuiGoldRow.label:SetPoint("TOPLEFT", cast, "TOPLEFT", TEXT_X, ROW_GOLD - 2)
+    cast.xuiGoldRow.label:SetPoint("TOPLEFT", cast, "TOPLEFT", TEXT_X, g.gold)
     PlaceGold(cast)
     -- row 3: casting note
     LayoutStatus(cast, true)
@@ -576,8 +612,6 @@ local function StyleBar(on)
         cast.xuiLabelFont = cast.xuiLabelFont or cast.label:GetFontObject()
         cast.xuiHintFont = cast.xuiHintFont or cast.hint:GetFontObject()
         cast.label:SetFontObject("GameFontNormal")
-        local path, size, flags = GameFontNormal:GetFont()
-        if path then cast.label:SetFont(path, (size or 12) * SKILL_FONT, flags or "") end
         cast.hint:SetFontObject("GameFontHighlightSmall")
         if cast.fishingSeconds then cast.fishingSeconds:SetFontObject("GameFontHighlightSmall") end
         if bar.GetScale and bar:GetScale() ~= 1 then
@@ -837,7 +871,7 @@ core:RegisterCommand("fishing", function()
         tostring(cast and cast.xuiTimer and (cast.xuiTimer.fillAtlas or "classic texture") or "-")))
     if ff and cast then
         local inset = HeaderInsets()
-        core:Print(("  header past the box: left %.1f, right %.1f, close %.1f from the right end (%s)"):format(
+        core:Print(("  text %.1f (%s); header past the box: left %.1f, right %.1f, close %.1f from the right end (%s)"):format(TextSize(), plugin.db.textSize and "Zygor's step size" or "default",
             inset.left, inset.right, inset.close, plugin.db.headerInset and "measured off Zygor" or "defaults"))
     end
 end, "Check the Forever Fishing module can see Forever Fishing (testing)")
