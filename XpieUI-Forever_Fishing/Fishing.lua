@@ -1245,14 +1245,13 @@ end
 local function HookBar(ff)
     if barHooked or not ff.bar then return end
     barHooked = true
-    ff.bar:HookScript("OnShow", function()
-        fishing:Changed("fishing", true)
+    -- Its own state, not the event: the bar also hides with the whole UI (Alt+Z)
+    local function Report()
+        fishing:Changed("fishing", ff:IsFishingSessionOpen())
         SyncPublisher()
-    end)
-    ff.bar:HookScript("OnHide", function()
-        fishing:Changed("fishing", false)
-        SyncPublisher()
-    end)
+    end
+    ff.bar:HookScript("OnShow", Report)
+    ff.bar:HookScript("OnHide", Report)
     -- Forever Fishing fades its bar in and out itself: kept out of sight while hosted
     hooksecurefunc(ff.bar, "SetAlpha", function(self, alpha)
         if windowHidden and (alpha or 0) > 0 then self:SetAlpha(0) end

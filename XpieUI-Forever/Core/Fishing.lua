@@ -10,6 +10,7 @@
 --           title   = "...",
 --           order   = 10,                 -- start order (low first)
 --           casting = true,               -- it casts (one key) when on
+--           leads   = false,              -- its own "on" doesn't start the others
 --           IsOn    = function() end,     -- its own real state
 --           Start   = function() end,     -- both safe to call when already so
 --           Stop    = function() end,
@@ -107,13 +108,16 @@ end
 -- A part turned itself on or off (its own close button, its own command):
 -- the others follow. Off always; on only once login has settled, so an addon
 -- reopening its window at login doesn't start fishing (and swap gear).
+-- A part with leads = false only follows: its own "on" (an addon opening its
+-- window by itself) starts nothing else.
 function F:Changed(id, on)
     on = on and true or false
-    if busy or self.reported[id] == on then return end
+    if busy or (self.reported[id] or false) == on then return end
     self.reported[id] = on
     if InCombatLockdown() then return end
     if on then
-        if settledAt and GetTime() >= settledAt then self:Start() end
+        local part = self.parts[id]
+        if part and part.leads ~= false and settledAt and GetTime() >= settledAt then self:Start() end
     else
         self:Stop()
     end

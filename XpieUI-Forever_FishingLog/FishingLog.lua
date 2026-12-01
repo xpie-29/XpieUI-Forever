@@ -180,8 +180,11 @@ end
 -- The board's own button row out of sight (Forever Fishing's tool bar does
 -- those jobs): faded and click-through, never hidden (two are secure)
 local function OwnButtons(f, hide)
-    for _, b in ipairs({ f.cast, f.lure, f.pole, f.journal, f.volume, f.stop, f.share }) do
-        if hide then
+    for _, field in ipairs({ "cast", "lure", "pole", "journal", "volume", "stop", "share" }) do
+        local b = f[field]
+        if not b then
+            -- (not adopted yet)
+        elseif hide then
             if not hidden[b] then hidden[b] = { b:GetAlpha(), b:IsMouseEnabled() } end
             b:SetAlpha(0)
             b:EnableMouse(false)
@@ -245,7 +248,9 @@ end
 -- ---------------------------------------------------------------------------
 local function JoinGoFishing(mf)
     fishing:Register("fishinglog", {
-        title = "The Fishing Log", order = 20,
+        -- leads = false: it opens its board by itself too (a match starting, /tfl show),
+        -- and that isn't the player asking to fish; only closing it ends fishing
+        title = "The Fishing Log", order = 20, leads = false,
         IsOn = function() return mf:BoardOpen() end,
         Start = function() if not mf:BoardOpen() then mf:ShowBoard(true) end end,
         Stop = function()
@@ -254,7 +259,12 @@ local function JoinGoFishing(mf)
         end,
     })
     -- Its board's own opening and closing (its close button, /tfl show) moves the rest
-    hooksecurefunc(mf, "ShowBoard", function(self) fishing:Changed("fishinglog", self:BoardOpen()) end)
+    -- The board hosts the rows while it's open (Forever Fishing's window shows otherwise)
+    hooksecurefunc(mf, "ShowBoard", function(self)
+        local open = self:BoardOpen()
+        if Board() then fishing:SetHost("fishinglog", open) end
+        fishing:Changed("fishinglog", open)
+    end)
     -- No board on the first cast: Go Fishing is the way in. The setting is
     -- put back straight after, so nothing of the player's is changed.
     local start = mf.StartSession
@@ -309,15 +319,17 @@ end
 function plugin:OnLogin()
     local mf = MF()
     if not mf then return end
-    StandDownCasting(mf)
     -- The board, buttons and launchers are made at The Fishing Log's own login
     -- (its rebuilt board waits for combat to end, so it's looked for a few times)
     local tries = 0
     local function Find()
         tries = tries + 1
-        if tries == 1 then SettingsOnly(mf) end
+        if tries == 1 then
+            SettingsOnly(mf)
+            StandDownCasting(mf)
+        end
         if Board() then
-            fishing:SetHost("fishinglog", true)
+            fishing:SetHost("fishinglog", mf:BoardOpen())
             if mf:BoardOpen() then AfterUpdate() end
         elseif tries < 10 then
             C_Timer.After(2, Find)
@@ -342,9 +354,12 @@ end
 core:RegisterCommand("fishinglog", function()
     local mf = MF()
     local api = mf and mf.Compat
-    local cast = api and api.GetFeatureState and api:GetFeatureState("fishing.oneButton")
-    core:Print(("Fishing Log: %s, TFL %s, board %s (open %s), rows %s, host %s, casting stood down %s (one key effective %s), fishing on %s"):format(
+    core:Print(("Fishing Log: %s, TFL %s, board %s (open %s), rows %s, host %s, fishing on %s"):format(
         core:GetPluginStatus(plugin), tostring(mf ~= nil), tostring(Board() ~= nil),
-        tostring(mf and mf:BoardOpen()), tostring(Providing()), tostring(fishing:HasHost()),
-        tostring(suppressed), tostring(cast and cast.effective), tostring(fishing:IsOn())))
+        tostring(mf and mf:BoardOpen()), tostring(Providing()), tostring(fishing:HasHost()), tostring(fishing:IsOn())))
+    for _, feature in ipairs(CAST_FEATURES) do
+        local state = api and api.GetFeatureState and api:GetFeatureState(feature)
+        core:Print(("  %s: stood down %s, still working %s"):format(feature,
+            tostring(state and state.suppressed), tostring(state and state.effective)))
+    end
 end, "Check the Fishing Log module can see The Fishing Log (testing)")
