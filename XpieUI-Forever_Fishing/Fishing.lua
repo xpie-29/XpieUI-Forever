@@ -54,11 +54,16 @@ local KEY_W, KEY_H = 84, 22  -- the Fishing Key (UIPanelButtonTemplate's height)
 -- One item per row, top down (y of each row's top, px):
 local ROW_SKILL = -PAD                 -- 1: fishing skill (beside the fish icon)
 local ROW_GOLD = -PAD - 18             -- 2: "Gold per hour:" and its value (beside the icon)
-local ROW_STATUS = -PAD - FISH - 6     -- 3: the casting note, full width, up to two lines
-local STATUS_H = 26
-local ROW_KEY = ROW_STATUS - STATUS_H - 4   -- 4: "Fishing Key" and its button
-local ROW_TIMER = ROW_KEY - KEY_H - 6       -- 5: the cast bar
-local HEIGHT = -ROW_TIMER + 9 + PAD
+local ROW_STATUS = -PAD - FISH - 6     -- 3: the casting note, full width
+local LINE_H = 13                      -- a casting note line (one, or two when it wraps)
+local SKILL_FONT = 10 / 9              -- row 1 a size up from GameFontNormal as it shows here
+-- Rows 4 (Fishing Key) and 5 (cast bar) and the height, under a casting
+-- note of `lines` lines.
+local function Rows45(lines)
+    local key = ROW_STATUS - LINE_H * lines - 6
+    local timer = key - KEY_H - 6
+    return key, timer, -timer + 9 + PAD
+end
 -- The header's close button and title, as the Zygor module's.
 local CLOSE_SIZE, CLOSE_X = 20, -7
 local TITLE_LEFT, TITLE_RIGHT = 7, 7 + 20 + 6
@@ -325,21 +330,33 @@ local function PlaceGold(cast)
     row.none:SetShown(styled and not gold:IsShown())
 end
 
-local function LayoutStatus(cast)
+local Layout
+
+-- Row 3. One line; two when the note doesn't fit, which grows the bar (out
+-- of combat only: the bar is a secure frame; in combat a long note is cut).
+local function LayoutStatus(cast, fromLayout)
     if not styled then return end
     local iconShown = cast.statusIcon and cast.statusIcon:IsShown()
     local x = PAD + (iconShown and (STATUS_ICON + 4) or 0)
+    local width = Width() - x - PAD
+    local lines = cast.xuiLines or 1
     guard = true
     if cast.statusIcon then
         cast.statusIcon:ClearAllPoints()
-        cast.statusIcon:SetPoint("TOPLEFT", cast, "TOPLEFT", PAD, ROW_STATUS + 1)
+        cast.statusIcon:SetPoint("TOPLEFT", cast, "TOPLEFT", PAD, ROW_STATUS + 2)
         cast.statusIcon:SetSize(STATUS_ICON, STATUS_ICON)
     end
     cast.hint:ClearAllPoints()
     cast.hint:SetPoint("TOPLEFT", cast, "TOPLEFT", x, ROW_STATUS)
-    cast.hint:SetWidth(Width() - x - PAD)
-    cast.hint:SetHeight(STATUS_H)
+    cast.hint:SetWidth(width)
+    cast.hint:SetWordWrap(lines > 1)
+    cast.hint:SetHeight(LINE_H * lines)
     guard = false
+    local want = (cast.hint:GetStringWidth() or 0) > width + 1 and 2 or 1
+    if want ~= lines and not fromLayout and not InCombatLockdown() then
+        cast.xuiLines = want
+        Layout()
+    end
 end
 
 -- The close button as the Zygor module draws its own: Blizzard's red exit
@@ -397,10 +414,11 @@ local function ShowRows(cast, on)
     cast.xuiKeyLabel:SetShown(on)
 end
 
-local function Layout()
+Layout = function()
     local ff = FF()
     local cast, bar, bind, close = ff.castButton, ff.bar, ff.bindButton, ff.closeButton
     local w = Width()
+    local ROW_KEY, ROW_TIMER, HEIGHT = Rows45(cast.xuiLines or 1)
     SavePoints(cast)
     SavePoints(bar)
     guard = true
@@ -424,7 +442,7 @@ local function Layout()
     cast.xuiGoldRow.label:SetPoint("TOPLEFT", cast, "TOPLEFT", TEXT_X, ROW_GOLD - 2)
     PlaceGold(cast)
     -- row 3: casting note
-    LayoutStatus(cast)
+    LayoutStatus(cast, true)
     -- row 4: Fishing Key
     cast.xuiKeyLabel:ClearAllPoints()
     cast.xuiKeyLabel:SetPoint("LEFT", cast, "TOPLEFT", PAD, ROW_KEY - KEY_H / 2)
@@ -464,6 +482,7 @@ local function Layout()
         guard = false
         CloseArt(close, true)
     end
+    LayoutStatus(cast)   -- one line or two for the note now showing
 end
 
 -- ---------------------------------------------------------------------------
@@ -506,6 +525,8 @@ local function StyleBar(on)
         cast.xuiLabelFont = cast.xuiLabelFont or cast.label:GetFontObject()
         cast.xuiHintFont = cast.xuiHintFont or cast.hint:GetFontObject()
         cast.label:SetFontObject("GameFontNormal")
+        local path, size, flags = GameFontNormal:GetFont()
+        if path then cast.label:SetFont(path, (size or 12) * SKILL_FONT, flags or "") end
         cast.hint:SetFontObject("GameFontHighlightSmall")
         if cast.fishingSeconds then cast.fishingSeconds:SetFontObject("GameFontHighlightSmall") end
         if bar.GetScale and bar:GetScale() ~= 1 then
@@ -523,6 +544,8 @@ local function StyleBar(on)
     else
         if cast.xuiLabelFont then cast.label:SetFontObject(cast.xuiLabelFont); cast.label:SetTextColor(1, 0.84, 0.52) end
         if cast.xuiHintFont then cast.hint:SetFontObject(cast.xuiHintFont) end
+        cast.hint:SetWordWrap(true)
+        cast.xuiLines = nil
         if cast.xuiTimer then cast.xuiTimer:Hide() end
         ShowRows(cast, false)
         if cast.fishingGold and cast.fishingGold.text then cast.fishingGold.text:SetJustifyH("RIGHT") end
@@ -546,6 +569,7 @@ local function HookStatus(cast)
     local function Again() if styled and not guard then LayoutStatus(cast) end end
     hooksecurefunc(cast.hint, "SetPoint", Again)
     hooksecurefunc(cast.hint, "SetWidth", Again)
+    hooksecurefunc(cast.hint, "SetText", Again)   -- a longer or shorter note: one line or two
     if cast.statusIcon then
         hooksecurefunc(cast.statusIcon, "SetPoint", Again)
         hooksecurefunc(cast.statusIcon, "Show", Again)
