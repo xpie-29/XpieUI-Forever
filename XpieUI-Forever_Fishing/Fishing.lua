@@ -1165,6 +1165,144 @@ local function HookTools(ff)
 end
 
 -- ---------------------------------------------------------------------------
+-- Go Fishing (Core/Fishing.lua): fishing mode is the shell's one switch, the
+-- Go Fishing macro. Forever Fishing is the part that casts. Its minimap
+-- button only opens its settings and it no longer opens itself when a pole
+-- goes on, so nothing else turns fishing on. When another module's window
+-- shows the fishing rows (a host), Forever Fishing's own window is faded out
+-- (never hidden: its bar being shown IS fishing mode) and its rows are
+-- published to the shell instead: gold per hour, the casting note, the
+-- Fishing Key and the cast timer.
+-- ---------------------------------------------------------------------------
+local fishing = core.Fishing
+local barHooked = false
+local windowHidden = false
+local savedMouse = {}           -- [frame] = mouse enabled before we turned it off
+
+local function PublishRows()
+    local ff = FF()
+    local cast = ff and ff.castButton
+    if not (cast and ff.bar and ff.bar:IsShown()) then
+        for _, key in ipairs({ "gold", "status", "statusIcon", "key", "keyUnbound", "timer", "timerText" }) do
+            fishing:SetInfo(key, nil)
+        end
+        return
+    end
+    local gold = cast.fishingGold
+    fishing:SetInfo("gold", gold and gold:IsShown() and gold.text and gold.text:GetText() or nil)
+    fishing:SetInfo("status", cast.hint and cast.hint:GetText() or nil)
+    local icon = cast.statusIcon
+    local iconShown = icon and icon:IsShown()
+    fishing:SetInfo("statusIcon", iconShown and (icon:GetAtlas() or icon:GetTexture()) or nil)
+    local bind = ff.bindButton
+    fishing:SetInfo("key", bind and bind:GetText() or nil)
+    fishing:SetInfo("keyUnbound", bind and bind.xuiUnbound and true or nil)
+    local fill = cast.fishingProgressFill
+    local timing = fill and fill:IsShown()
+    fishing:SetInfo("timer", timing and math.max(0, math.min(1, (fill:GetWidth() or 0) / FF_TRACK_W)) or nil)
+    local seconds = cast.fishingSeconds
+    fishing:SetInfo("timerText", timing and seconds and seconds:IsShown() and seconds.GetText and seconds:GetText() or nil)
+end
+
+-- Published every frame while fishing and a host is listening; nothing otherwise
+local publisher = CreateFrame("Frame")
+publisher:Hide()
+publisher:SetScript("OnUpdate", PublishRows)
+
+local function SyncPublisher()
+    local ff = FF()
+    local on = fishing:HasHost() and ff and ff.bar and ff.bar:IsShown() or false
+    publisher:SetShown(on)
+    PublishRows()
+end
+
+local function MouseOff(frame, off)
+    if not (frame and frame.EnableMouse) then return end
+    if off then
+        if savedMouse[frame] == nil then savedMouse[frame] = frame:IsMouseEnabled() end
+        frame:EnableMouse(false)
+    elseif savedMouse[frame] ~= nil then
+        frame:EnableMouse(savedMouse[frame])
+        savedMouse[frame] = nil
+    end
+end
+
+-- Forever Fishing's window faded and click-through while a host shows its rows
+local function HideWindow()
+    local ff = FF()
+    if not (ff and ff.bar) or InCombatLockdown() then return end
+    local hide = fishing:HasHost()
+    if hide == windowHidden then return end
+    windowHidden = hide
+    Fade(ff.bar, hide)
+    local panel = plugin.panel
+    for _, frame in ipairs({ ff.bar, ff.castButton, ff.bindButton, ff.closeButton,
+                             panel and panel.frame, panel and panel.headerFrame }) do
+        MouseOff(frame, hide)
+    end
+end
+
+local function HookBar(ff)
+    if barHooked or not ff.bar then return end
+    barHooked = true
+    ff.bar:HookScript("OnShow", function()
+        fishing:Changed("fishing", true)
+        SyncPublisher()
+    end)
+    ff.bar:HookScript("OnHide", function()
+        fishing:Changed("fishing", false)
+        SyncPublisher()
+    end)
+    -- Forever Fishing fades its bar in and out itself: kept out of sight while hosted
+    hooksecurefunc(ff.bar, "SetAlpha", function(self, alpha)
+        if windowHidden and (alpha or 0) > 0 then self:SetAlpha(0) end
+    end)
+    local bind = ff.bindButton
+    if bind and bind.SetFishingKeyUnbound then
+        hooksecurefunc(bind, "SetFishingKeyUnbound", function(self, unbound) self.xuiUnbound = unbound end)
+    end
+end
+
+local function IsFishing()
+    local ff = FF()
+    return ff and ff.IsFishingSessionOpen and ff:IsFishingSessionOpen() or false
+end
+
+local function SetFishing(on)
+    local ff = FF()
+    if not (ff and ff.ToggleMainWindow) or IsFishing() == on then return end
+    ff:ToggleMainWindow()
+end
+
+local function JoinGoFishing(ff)
+    fishing:Register("fishing", {
+        title = "Forever Fishing", order = 10, casting = true,
+        IsOn = IsFishing,
+        Start = function() SetFishing(true) end,
+        Stop = function() SetFishing(false) end,
+    })
+    fishing:SetAction("fishingKey", function()
+        local f = FF()
+        if f and f.BeginKeyCapture and not InCombatLockdown() then f:BeginKeyCapture() end
+    end)
+    fishing:OnInfo(function(key)
+        if key ~= "host" then return end
+        HideWindow()
+        SyncPublisher()
+    end)
+    -- Its minimap button (and broker launchers, which call the same) opens its settings only
+    if ff.HandleMinimapClick then
+        ff.HandleMinimapClick = function(self) if self.ShowSettings then self:ShowSettings() end end
+    end
+    -- No opening itself when a pole goes on: Go Fishing is the way in
+    for _, name in ipairs({ "CheckFishingRodAutoOpen", "TryFishingRodAutoOpen" }) do
+        if ff[name] then
+            ff[name] = function(self) self.rodAutoOpenPending, self.rodAutoOpenItemInfo = nil, nil end
+        end
+    end
+end
+
+-- ---------------------------------------------------------------------------
 -- Apply
 -- ---------------------------------------------------------------------------
 local function Style()
@@ -1173,6 +1311,9 @@ local function Style()
     local on = XpieStyle() and true or false
     ApplySize()
     if not (ff.castButton and ff.bar) then return end   -- not built yet (InitializeUI)
+    HookBar(ff)
+    HideWindow()
+    SyncPublisher()
     if not on and not styled then return end
     styled = on
     HookStatus(ff.castButton)
@@ -1214,6 +1355,7 @@ function plugin:OnTargetLoaded()
         if not p.title or p.title == "" then p.title = PANEL_DEFAULTS.title end
     end
     Hook()
+    JoinGoFishing(FF())
     ApplySize()   -- before Forever Fishing places its windows, if its root exists already
 end
 
@@ -1224,6 +1366,10 @@ end
 
 function plugin:BuildSettings(page)
     page:Tab("Look")
+    page:Header("Go Fishing")
+    page:Note("Fishing mode starts and stops with the " .. fishing.MACRO .. " macro: put it on an action bar. "
+        .. "With The Fishing Log's module on too, its board is the fishing window and this addon's rows join it.")
+    page:Button("Put " .. fishing.MACRO .. " on my cursor", function() fishing:PickupMacro() end)
     page:Header("Style")
     page:Dropdown({
         key = "style", label = "Style", icon = "INV_Shirt_GuildTabard_01",
