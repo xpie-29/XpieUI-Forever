@@ -48,7 +48,7 @@ local ICON_FRAME = "UI-HUD-ActionBar-IconFrame"
 local ICON_FIELDS = { "gearButton", "lureButton", "masterChefButton", "journalButton", "settingsButton", "utilityButton" }
 
 -- The bar's content box (cast button), px
-local PAD = 8
+local PAD = 6                -- content inset in the box (Zygor's LIST_PAD)
 local FISH = 32              -- the fish icon (Forever Fishing draws it at 64)
 local KEY_W, KEY_H = 84, 22  -- the Fishing Key (UIPanelButtonTemplate's height)
 -- One item per row, top down (y of each row's top, px):
@@ -65,9 +65,14 @@ local function Rows45(lines)
     return key, timer, -timer + 9 + PAD
 end
 -- The header's close button and title, as the Zygor module's.
-local CLOSE_SIZE, CLOSE_X = 20, -7
+local CLOSE_SIZE = 20
+-- How far the header reaches past the box on each side, and the close
+-- button's gap from the header's right end: measured off the Zygor module's
+-- window when it shows (so the two overlay exactly), saved, else these
+-- (Zygor's defaults: panel padding 6 plus its list's skin inset).
+local INSET_DEFAULT = { left = 9, right = 7, close = 13 }
 local TITLE_LEFT, TITLE_RIGHT = 7, 7 + 20 + 6
-local CloseArt
+local CloseArt, HeaderInsets, HeaderAnchor
 local GOLD_LABEL = "Gold per hour:"
 local KEY_LABEL = "Fishing Key"
 local TIMER_H = 9
@@ -394,6 +399,50 @@ CloseArt = function(close, on)
     art.hover:SetShown(on)
 end
 
+-- The header's reach past the box, as on the Zygor module's window: its
+-- header bar's ends against its step-list box's, and its close button's gap
+-- from the header's right end, in our units.
+function HeaderInsets()
+    local z = core:GetPlugin("zygor")
+    local hf = z and z.panel and z.panel.headerFrame
+    local box = z and z.listBox and z.listBox.frame
+    local zf = _G.ZGV and _G.ZGV.Frame
+    local zclose = zf and zf.Controls and zf.Controls.CloseButton
+    local cast = FF().castButton
+    if hf and box and hf:IsVisible() and box:IsVisible() and hf:GetLeft() and box:GetLeft() and cast then
+        local function X(f, edge) return (edge == "left" and f:GetLeft() or f:GetRight()) * f:GetEffectiveScale() end
+        local unit = cast:GetEffectiveScale()
+        local m = {
+            left = (X(box, "left") - X(hf, "left")) / unit,
+            right = (X(hf, "right") - X(box, "right")) / unit,
+            close = (zclose and zclose:IsVisible() and zclose:GetRight())
+                and (X(hf, "right") - X(zclose, "right")) / unit or INSET_DEFAULT.close,
+        }
+        for k, v in pairs(m) do m[k] = math.floor(v * 10 + 0.5) / 10 end
+        if m.left >= 0 and m.right >= 0 and m.left < 60 and m.right < 60 then plugin.db.headerInset = m end
+    end
+    local saved = plugin.db.headerInset
+    return type(saved) == "table" and saved.left and saved or INSET_DEFAULT
+end
+
+-- A frame on the cast button the header bar lies over: the box's width plus
+-- the insets, the header's height, right above the box.
+function HeaderAnchor(cast)
+    local a = cast.xuiHeaderAnchor
+    if not a then
+        a = CreateFrame("Frame", nil, cast)
+        a:EnableMouse(false)
+        cast.xuiHeaderAnchor = a
+    end
+    local inset = HeaderInsets()
+    local h = plugin.panel and plugin.panel.headerFrame:GetHeight() or 32
+    a:ClearAllPoints()
+    a:SetPoint("BOTTOMLEFT", cast, "TOPLEFT", -inset.left, 0)
+    a:SetPoint("BOTTOMRIGHT", cast, "TOPRIGHT", inset.right, 0)
+    a:SetHeight(h)
+    return a
+end
+
 -- Our labels for rows 2 and 4.
 local function Rows(cast)
     if cast.xuiGoldRow then return end
@@ -474,7 +523,8 @@ Layout = function()
         guard = true
         close:ClearAllPoints()
         if hf and hf:IsShown() then
-            close:SetPoint("RIGHT", cast, "TOPRIGHT", CLOSE_X, hf:GetHeight() / 2)
+            local inset = HeaderInsets()
+            close:SetPoint("RIGHT", cast, "TOPRIGHT", inset.right - inset.close, hf:GetHeight() / 2)
         else
             close:SetPoint("TOPRIGHT", cast, "TOPRIGHT", -4, -4)
         end
@@ -513,6 +563,7 @@ local function StyleBar(on)
     end
     if plugin.panel then
         plugin.panel:Attach(cast)
+        if on then plugin.panel:SetHeaderAnchor(HeaderAnchor(cast)) end
         plugin.panel:SetStyle(plugin.db.panel)
         plugin.panel:SetTitleInsets(TITLE_LEFT, TITLE_RIGHT)   -- clear of the close button
         plugin.panel:SetActive(on)
@@ -784,6 +835,11 @@ core:RegisterCommand("fishing", function()
         root and ("%.3f"):format(root:GetScale()) or "-", root and root.xuiBase and ("%.3f"):format(root.xuiBase) or "-",
         tostring(plugin.panel ~= nil and plugin.panel.frame:IsShown()),
         tostring(cast and cast.xuiTimer and (cast.xuiTimer.fillAtlas or "classic texture") or "-")))
+    if ff and cast then
+        local inset = HeaderInsets()
+        core:Print(("  header past the box: left %.1f, right %.1f, close %.1f from the right end (%s)"):format(
+            inset.left, inset.right, inset.close, plugin.db.headerInset and "measured off Zygor" or "defaults"))
+    end
 end, "Check the Forever Fishing module can see Forever Fishing (testing)")
 
 -- /xui microprobe: the micro menu's art (for the icon bar), saved to
