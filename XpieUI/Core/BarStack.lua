@@ -29,7 +29,8 @@ addon.defaults.barStack = {
     castY        = 0,
     castHeight   = 0,        -- 0: the status bars' height
     castCap      = 12,       -- cast bar art end width, in the art's pixels
-    alwaysText   = true,     -- status bar text always shown
+    alwaysText1  = true,     -- status bar 1 text always shown
+    alwaysText2  = true,     -- status bar 2 text always shown
     castFont     = CopyTable(FONT_DEFAULT),
     bar1Font     = CopyTable(FONT_DEFAULT),
     bar2Font     = CopyTable(FONT_DEFAULT),
@@ -364,12 +365,12 @@ local function FindText(child)
     return Search(child, 0)
 end
 
-local function KeepText(text)
+local function KeepText(text, i)
     if hookedText[text] then return end
     hookedText[text] = true
     local function Show(self)
         local db = DB()
-        if db and db.alwaysText and not self:IsShown() then self:Show() end
+        if db and db["alwaysText" .. i] and not self:IsShown() then self:Show() end
     end
     hooksecurefunc(text, "Hide", Show)
     hooksecurefunc(text, "SetShown", function(self, shown) if not shown then Show(self) end end)
@@ -392,9 +393,9 @@ local function ApplyTexts()
                 if child.StatusBar then
                     local text = FindText(child)
                     if text then
-                        KeepText(text)
+                        KeepText(text, i)
                         StyleFont(text, db["bar" .. i .. "Font"])
-                        if db.alwaysText then text:Show() end
+                        if db["alwaysText" .. i] then text:Show() end
                     end
                 end
             end
@@ -406,6 +407,9 @@ end
 function addon:ApplyBarStack()
     local db = DB()
     if not db then return end
+    if db.alwaysText ~= nil then   -- one setting for both bars before per-bar text
+        db.alwaysText1, db.alwaysText2, db.alwaysText = db.alwaysText, db.alwaysText, nil
+    end
     if db.castBar then
         if not bar then MakeBar() end
         PlaceBar()
@@ -450,7 +454,9 @@ function addon:HookBarStack()
 end
 
 -- ---------------------------------------------------------------------------
--- Settings: the Bar Stack tab on the General page.
+-- Settings: the Bar Stack tab on the General page. One column, a section per
+-- bar from the top of the stack down (cast bar, XP, reputation), each in the
+-- same order: size, position, then the rest.
 -- ---------------------------------------------------------------------------
 local SWATCHES = {
     { hex = "ffffff", name = "White" },
@@ -460,50 +466,120 @@ local SWATCHES = {
     { hex = "808080", name = "Grey" },
 }
 
-local function FontSection(page, title, key)
+local function Changed() addon:SettingsChanged() end
+
+local function FontControls(page, key)
     local function Cfg() return DB()[key] end
-    page:Header(title)
     page:Slider({ label = "Font Size", icon = "INV_Misc_Book_09", min = 6, max = 24, step = 1, format = "%d",
         description = "The text's size.",
         get = function() return Cfg().size end,
-        set = function(v) Cfg().size = v; addon:SettingsChanged() end })
+        set = function(v) Cfg().size = v; Changed() end })
     page:ColorChoice({ label = "Font Colour", icon = "INV_Fabric_Silk_02", swatches = SWATCHES,
         description = "The text's colour: a swatch, or type a hex colour (rrggbb).",
         get = function() return Cfg().color end,
-        set = function(v) Cfg().color = v; addon:SettingsChanged() end })
+        set = function(v) Cfg().color = v; Changed() end })
     page:Slider({ label = "Font Opacity", icon = "Spell_Shadow_Twilight", min = 0, max = 100, step = 1, format = "%d%%",
         description = "How solid the text is.",
         get = function() return Cfg().opacity end,
-        set = function(v) Cfg().opacity = v; addon:SettingsChanged() end })
+        set = function(v) Cfg().opacity = v; Changed() end })
+end
+
+local function Field(key, extra)
+    local o = {
+        get = function() return DB()[key] end,
+        set = function(v) DB()[key] = v; Changed() end,
+    }
+    for k, v in pairs(extra) do o[k] = v end
+    return o
+end
+
+local function CastBarSection(page)
+    page:Header("Cast Bar")
+    page:Checkbox(Field("castBar", { label = "Cast Bar On The Stack", icon = "Spell_Holy_MagicalSentry",
+        description = "Our own cast bar on top of the two status bars, their width: always shown with its background, filling with the game's cast bar art while you cast, the spell's name and time left inside the bar." }))
+    -- size
+    page:Slider(Field("castHeight", { label = "Height", icon = "Spell_Nature_Earthquake", min = 0, max = 40, step = 1, format = "%d",
+        description = "0: the status bars' height, so the three match. Its width is always theirs." }))
+    -- position
+    page:Slider(Field("castX", { label = "X Offset", icon = "Ability_Rogue_Sprint", min = -400, max = 400, step = 1, format = "%d",
+        description = "Left or right of its docked place over the status bars. The arrows step 1." }))
+    page:Slider(Field("castY", { label = "Y Offset", icon = "Spell_Magic_FeatherFall", min = -200, max = 200, step = 1, format = "%d",
+        description = "Up or down from its docked place (the gap between the status bars, above the upper one). The arrows step 1." }))
+    -- the rest
+    page:Checkbox(Field("hideBlizzard", { label = "Hide Blizzard's Cast Bar", icon = "Ability_Hunter_EagleEye",
+        description = "Fades the game's own cast bar out while ours is on. Off: both show." }))
+    page:Slider(Field("castCap", { label = "End Cap Width", icon = "INV_Misc_Gear_01", min = 2, max = 60, step = 1, format = "%d",
+        description = "How much of the cast bar art's ends is kept unstretched, in the art's pixels. Raise it until the ends look like the game's cast bar." }))
+    FontControls(page, "castFont")
+end
+
+-- Status bar i (Edit Mode's Status Bar 1 or 2; its size and place live with
+-- the other tweaks, XpieuiTweaks.lua).
+local function StatusBarSection(page, i, title)
+    local function Bar() return XpieUIDB.tweaks.statusBars[i] end
+    page:Header(title)
+    -- size
+    page:Checkbox({
+        label = "Custom Size", icon = "Trade_Engineering",
+        description = "This bar at the width and height below, with the game's own art. Off: Edit Mode's size.",
+        get = function() return Bar().custom end,
+        set = function(value) Bar().custom = value and true or false; Changed() end,
+    })
+    page:Slider({
+        label = "Width", icon = "Ability_Warrior_Charge", min = 10, max = 130, step = 1, format = "%d%%",
+        description = "Of the full-width bar, as Edit Mode counts it (Edit Mode: 50 to 130% in 5% steps). Under 50% the bar has 10 segments instead of 20. Used while Custom Size is on.",
+        get = function() return (addon:GetStatusBarSize(i)) end,
+        set = function(value) Bar().width = value; Changed() end,
+    })
+    page:Slider({
+        label = "Height", icon = "Spell_Nature_Earthquake", min = 4, max = 40, step = 1, format = "%d px",
+        description = "The game's bars are 17 high. Used while Custom Size is on.",
+        get = function() return select(2, addon:GetStatusBarSize(i)) end,
+        set = function(value) Bar().height = value; Changed() end,
+    })
+    -- position
+    page:Checkbox({
+        label = "Custom Position", icon = "Ability_Rogue_Sprint",
+        description = "This bar placed by the X and Y below, 1 pixel at a time, instead of by Edit Mode (which can't drag it while this is on). Starts where the bar is now. Off: back to Edit Mode's place. The cast bar follows the bars.",
+        get = function() return Bar().pos end,
+        set = function(value)
+            if value and not (Bar().x and Bar().y) then Bar().x, Bar().y = addon:GetStatusBarPosition(i) end
+            Bar().pos = value and true or false
+            Changed()
+        end,
+    })
+    page:Slider({
+        label = "X", icon = "Ability_Rogue_Sprint", min = -1000, max = 1000, step = 1, format = "%d",
+        range = function() local half = addon:GetStatusBarRange(i); return -half, half end,
+        description = "The bar's centre, left or right of the screen's centre. The arrows step 1. Used while Custom Position is on.",
+        get = function() return (addon:GetStatusBarPosition(i)) end,
+        set = function(value)
+            if not Bar().y then Bar().y = select(2, addon:GetStatusBarPosition(i)) end
+            Bar().x = value
+            Changed()
+        end,
+    })
+    page:Slider({
+        label = "Y", icon = "Spell_Magic_FeatherFall", min = 0, max = 1000, step = 1, format = "%d",
+        range = function() local _, tall = addon:GetStatusBarRange(i); return 0, tall end,
+        description = "The bar's bottom, up from the screen's bottom. The arrows step 1. Used while Custom Position is on.",
+        get = function() return select(2, addon:GetStatusBarPosition(i)) end,
+        set = function(value)
+            if not Bar().x then Bar().x = (addon:GetStatusBarPosition(i)) end
+            Bar().y = value
+            Changed()
+        end,
+    })
+    -- the rest
+    page:Checkbox(Field("alwaysText" .. i, { label = "Always Show Text", icon = "INV_Misc_Note_01",
+        description = "This bar's text (\"XP: 4,929 / 6,500\") shown all the time, not only under the mouse." }))
+    FontControls(page, "bar" .. i .. "Font")
 end
 
 function addon:BuildBarStackTab(page)
-    local function Field(key, extra)
-        local o = {
-            get = function() return DB()[key] end,
-            set = function(v) DB()[key] = v; addon:SettingsChanged() end,
-        }
-        for k, v in pairs(extra) do o[k] = v end
-        return o
-    end
-    page:Tab("Bar Stack")
-    page:Header("Cast Bar")
-    page:Checkbox(Field("castBar", { label = "Cast Bar On The Stack", icon = "Spell_Holy_MagicalSentry",
-        description = "Our own cast bar on top of the two status bars (Edit Mode's Status Bar 1 and 2), their width and height: always shown with its background, filling with the game's cast bar art while you cast, the spell's name and time left inside the bar." }))
-    page:Checkbox(Field("hideBlizzard", { label = "Hide Blizzard's Cast Bar", icon = "Ability_Hunter_EagleEye",
-        description = "Fades the game's own cast bar out while ours is on. Off: both show." }))
-    page:Slider(Field("castX", { label = "X Offset", icon = "Ability_Rogue_Sprint", min = -400, max = 400, step = 1, format = "%d",
-        description = "Left or right of its docked place over the status bars." }))
-    page:Slider(Field("castY", { label = "Y Offset", icon = "Spell_Magic_FeatherFall", min = -200, max = 200, step = 1, format = "%d",
-        description = "Up or down from its docked place (the gap between the status bars above the upper one)." }))
-    page:Slider(Field("castHeight", { label = "Height", icon = "Spell_Nature_Earthquake", min = 0, max = 40, step = 1, format = "%d",
-        description = "0: the status bars' height, so the three match." }))
-    page:Slider(Field("castCap", { label = "End Cap Width", icon = "INV_Misc_Gear_01", min = 2, max = 60, step = 1, format = "%d",
-        description = "How much of the cast bar art's ends is kept unstretched, in the art's pixels. Raise it until the ends look like the game's cast bar." }))
-    page:Header("Status Bar Text")
-    page:Checkbox(Field("alwaysText", { label = "Always Show Text", icon = "INV_Misc_Note_01",
-        description = "The XP and reputation bars' text (\"XP: 4,929 / 6,500\") shown all the time, not only under the mouse." }))
-    FontSection(page, "Cast Bar Text", "castFont")
-    FontSection(page, "Status Bar 1 Text", "bar1Font")
-    FontSection(page, "Status Bar 2 Text", "bar2Font")
+    page:Tab("Bar Stack", { columns = 1 })
+    page:Note("The bars in the middle of the screen, top to bottom: our cast bar, then Edit Mode's Status Bar 1 and 2. The game decides what each status bar shows (XP and reputation now; another bar at max level or while tracking something else).")
+    CastBarSection(page)
+    StatusBarSection(page, 1, "XP Bar (Status Bar 1)")
+    StatusBarSection(page, 2, "Reputation Bar (Status Bar 2)")
 end

@@ -44,59 +44,10 @@ local function ModuleRow(page, module)
     })
 end
 
--- Tweaks tab: small changes to the game's own UI (XpieuiTweaks.lua).
-local function StatusBarSection(page, i)
-    local function DB() return XpieUIDB.tweaks.statusBars[i] end
-    local function Changed() addon:SettingsChanged() end
-    page:Header("Status Bar " .. i)
-    page:Checkbox({
-        label = "Custom Size", icon = "Trade_Engineering",
-        description = "Status Bar " .. i .. " in Edit Mode (XP, reputation and the like, whichever the game shows there) at the width and height below, with the game's own art. Edit Mode still places it. Off: back to Edit Mode's size.",
-        get = function() return DB().custom end,
-        set = function(value) DB().custom = value and true or false; Changed() end,
-    })
-    page:Slider({
-        label = "Width", icon = "Ability_Warrior_Charge", min = 10, max = 130, step = 1, format = "%d%%",
-        description = "Of the full-width bar, as Edit Mode counts it (Edit Mode: 50 to 130% in 5% steps). Under 50% the bar has 10 segments instead of 20. Used while Custom Size is on.",
-        get = function() return (addon:GetStatusBarSize(i)) end,
-        set = function(value) DB().width = value; Changed() end,
-    })
-    page:Slider({
-        label = "Height", icon = "Spell_Nature_Earthquake", min = 4, max = 40, step = 1, format = "%d px",
-        description = "The game's bars are 17 high. Used while Custom Size is on.",
-        get = function() return select(2, addon:GetStatusBarSize(i)) end,
-        set = function(value) DB().height = value; Changed() end,
-    })
-    page:Checkbox({
-        label = "Custom Position", icon = "Ability_Rogue_Sprint",
-        description = "Status Bar " .. i .. " placed by the X and Y below, 1 pixel at a time, instead of by Edit Mode (which can't drag it while this is on). Starts where the bar is now. Off: back to Edit Mode's place. The cast bar on the stack follows the bars.",
-        get = function() return DB().pos end,
-        set = function(value)
-            if value and not (DB().x and DB().y) then DB().x, DB().y = addon:GetStatusBarPosition(i) end
-            DB().pos = value and true or false
-            Changed()
-        end,
-    })
-    page:Slider({
-        label = "X", icon = "Ability_Rogue_Sprint", min = -1000, max = 1000, step = 1, format = "%d",
-        range = function() local half = addon:GetStatusBarRange(i); return -half, half end,
-        description = "The bar's centre, left or right of the screen's centre. The arrows step 1. Used while Custom Position is on.",
-        get = function() return (addon:GetStatusBarPosition(i)) end,
-        set = function(value) DB().x = value; if not DB().y then DB().y = select(2, addon:GetStatusBarPosition(i)) end; Changed() end,
-    })
-    page:Slider({
-        label = "Y", icon = "Spell_Magic_FeatherFall", min = 0, max = 1000, step = 1, format = "%d",
-        range = function() local _, tall = addon:GetStatusBarRange(i); return 0, tall end,
-        description = "The bar's bottom, up from the screen's bottom. The arrows step 1. Used while Custom Position is on.",
-        get = function() return select(2, addon:GetStatusBarPosition(i)) end,
-        set = function(value) DB().y = value; if not DB().x then DB().x = (addon:GetStatusBarPosition(i)) end; Changed() end,
-    })
-end
-
+-- Tweaks tab: small changes to the game's own UI (XpieuiTweaks.lua). The
+-- status bars' size and place are on the Bar Stack tab (BarStack.lua).
 local function BuildTweaksTab(page)
     page:Tab("Tweaks")
-    StatusBarSection(page, 1)
-    StatusBarSection(page, 2)
     page:Header("Action Bars")
     page:Checkbox({
         label = "Bar Art On Every Bar", icon = "INV_Misc_Gear_02",
