@@ -147,6 +147,7 @@ function addon:ApplyAll()
     end
     self:SafeCall(self.ApplyTweaks, self)
     self:SafeCall(self.ApplyAddonDrawer, self)
+    self:SafeCall(self.ApplyBarStack, self)
     self:SafeCall(self.ApplyArtPanels, self)
     for _, plugin in ipairs(self.plugins) do
         if plugin.Apply and self:IsPluginRunning(plugin) then
@@ -194,6 +195,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         addon.ready = true
         addon:CreateSettings()
         addon:SafeCall(addon.HookTweaks, addon)
+        addon:SafeCall(addon.HookBarStack, addon)
         addon:OnPlayerLogin()
         addon:ApplyAll()
     elseif event == "PLAYER_REGEN_ENABLED" and addon.applyPending then

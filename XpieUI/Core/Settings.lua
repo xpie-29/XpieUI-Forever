@@ -167,6 +167,7 @@ local function BuildMainPage()
     page:Header("Gamepad")
     page:Note("Page list: D-pad up/down pick a page, A or D-pad right open it, B closes the window. On a page: D-pad up/down move (a setting's explanation shows beside the window), A changes the setting (on a dropdown it opens the list: up/down, A picks, B cancels), D-pad left/right change sliders and dropdowns and switch tabs on the tab row, B (or D-pad left) goes back to the page list.")
     BuildTweaksTab(page)
+    addon:BuildBarStackTab(page)
     page:Finish()
     return page
 end
