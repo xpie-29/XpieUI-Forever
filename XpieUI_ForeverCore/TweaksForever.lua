@@ -1,4 +1,4 @@
--- TweaksForever.lua  (XpieUI_ForeverCore module)
+-- TweaksForever.lua  (XpieUI_ForeverCore module: the ForeverCore page's first tab)
 -- Tweaks Forever's range strip (Interface > Bars and alerts > Range strip),
 -- placed and labelled our way. Tweaks Forever itself only turns the strip
 -- and its parts on or off; its own saved settings are never changed here.
@@ -20,7 +20,7 @@
 -- So SetPoint, SetWidth and SetScale are hooked: each time Tweaks Forever
 -- sets one, ours is put back on top (dock offset, width, scale).
 
-local addonName = ...
+local _, ns = ...
 local core = XpieUI
 
 local TARGET = "TweaksForever"
@@ -29,11 +29,11 @@ local SEGMENT_ATLAS = "ui-swingtimerbar-background"
 local BORDER_ATLAS = "ui-swingtimerbar-frame"
 local LABEL_HEIGHT = 20                  -- Tweaks Forever's band label row
 
-local plugin = core:RegisterPlugin("tweaksforever", {
-    module      = addonName,
-    title       = "Tweaks Forever",
-    description = "Tweaks Forever's range strip: placed under the swing timer where you want it, its size, and its band label above or below with its own offset and font size.",
-    addon       = TARGET,
+-- The ForeverCore page's Tweaks Forever tab (ForeverCore.lua).
+local part = ns:AddPart({
+    id       = "tweaksforever",
+    title    = "Tweaks Forever",
+    addon    = TARGET,
     defaults = {
         stripX      = 0,        -- offset from where Tweaks Forever docks it
         stripY      = 0,
@@ -45,6 +45,7 @@ local plugin = core:RegisterPlugin("tweaksforever", {
         labelSize   = 12,       -- band label (GameFontNormal's size)
         nameSize    = 10,       -- segment names (GameFontHighlightSmall's size)
         fixArt      = true,     -- segment frame art in three pieces (end caps unsquished)
+        capWidth    = 8,        -- end cap width, in the art's pixels
         segHeight   = 0,        -- segment height; 0: Tweaks Forever's (15, 17 with icons)
     },
 })
@@ -83,7 +84,7 @@ end
 -- ---------------------------------------------------------------------------
 -- Placing it
 -- ---------------------------------------------------------------------------
-local function DB() return plugin.db end
+local function DB() return ns.plugin.db end
 
 local function Place()
     if not (strip and dock) then return end
@@ -153,21 +154,72 @@ end
 
 -- ---------------------------------------------------------------------------
 -- Segment art: Tweaks Forever stretches the swing timer's whole frame (end
--- caps and all) across each short segment, so the caps come out squashed.
--- Sliced instead: the caps keep their width and only the middle stretches.
--- The cap width is taken as the art's height (the caps are about square);
--- /xui rangestrip prints the art's real size to tune it.
+-- caps and all, 213 x 15 art) across each short segment, so the caps come
+-- out squeezed. This client has no texture slicing, so each of its frame and
+-- background textures is drawn again here in three pieces cut from the same
+-- art: a left cap and a right cap at their own width (capWidth, in the art's
+-- pixels), and the middle stretched between them. Tweaks Forever's own
+-- texture stays (its show and hide drive ours) at alpha 0.
 -- ---------------------------------------------------------------------------
-local SLICED = { [SEGMENT_ATLAS] = true, [BORDER_ATLAS] = true }
-local capOf = {}            -- [atlas] = cap width in the atlas's pixels
+local ART = { [SEGMENT_ATLAS] = true, [BORDER_ATLAS] = true }
+local pieces = {}           -- [Tweaks Forever's texture] = { left, mid, right, info, Sync }
+local infoOf = {}
 
-local function Cap(atlas)
-    if capOf[atlas] == nil then
+local function AtlasInfo(atlas)
+    if infoOf[atlas] == nil then
         local info = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas)
-        local w, h = info and info.width or 0, info and info.height or 0
-        capOf[atlas] = (w > 0 and h > 0) and math.floor(math.min(h, w / 3)) or false
+        infoOf[atlas] = (info and (info.file or info.filename) and (info.width or 0) > 0) and info or false
     end
-    return capOf[atlas]
+    return infoOf[atlas]
+end
+
+local function Cut(tex, info, from, to)
+    tex:SetTexture(info.file or info.filename)
+    local l, r = info.leftTexCoord or 0, info.rightTexCoord or 1
+    tex:SetTexCoord(l + (r - l) * from, l + (r - l) * to, info.topTexCoord or 0, info.bottomTexCoord or 1)
+end
+
+local function PiecesFor(tex, atlas)
+    local p = pieces[tex]
+    if p then return p end
+    local info = AtlasInfo(atlas)
+    if not info then return nil end
+    local layer, sublevel = tex:GetDrawLayer()
+    p = { info = info, background = atlas == SEGMENT_ATLAS }
+    for _, key in ipairs({ "left", "mid", "right" }) do
+        p[key] = strip:CreateTexture(nil, layer, nil, sublevel)
+    end
+    function p.Sync()
+        local on = DB().fixArt and tex:IsShown()
+        p.left:SetShown(on); p.mid:SetShown(on); p.right:SetShown(on)
+    end
+    hooksecurefunc(tex, "Show", p.Sync)
+    hooksecurefunc(tex, "Hide", p.Sync)
+    hooksecurefunc(tex, "SetShown", p.Sync)
+    pieces[tex] = p
+    return p
+end
+
+local function LayoutPieces(tex, p)
+    local info = p.info
+    -- The background art is the frame's inside (211 x 13 in 213 x 15): its
+    -- caps are a pixel narrower.
+    local cap = math.max(1, (DB().capWidth or 8) - (p.background and 1 or 0))
+    local cut = math.min(0.45, cap / info.width)
+    Cut(p.left, info, 0, cut)
+    Cut(p.mid, info, cut, 1 - cut)
+    Cut(p.right, info, 1 - cut, 1)
+    p.left:ClearAllPoints()
+    p.left:SetPoint("TOPLEFT", tex, "TOPLEFT")
+    p.left:SetPoint("BOTTOMLEFT", tex, "BOTTOMLEFT")
+    p.left:SetWidth(cap)
+    p.right:ClearAllPoints()
+    p.right:SetPoint("TOPRIGHT", tex, "TOPRIGHT")
+    p.right:SetPoint("BOTTOMRIGHT", tex, "BOTTOMRIGHT")
+    p.right:SetWidth(cap)
+    p.mid:ClearAllPoints()
+    p.mid:SetPoint("TOPLEFT", p.left, "TOPRIGHT")
+    p.mid:SetPoint("BOTTOMRIGHT", p.right, "BOTTOMLEFT")
 end
 
 local function FixArt()
@@ -175,19 +227,12 @@ local function FixArt()
     local on = DB().fixArt
     for _, region in ipairs({ strip:GetRegions() }) do
         local atlas = region:GetObjectType() == "Texture" and region.GetAtlas and region:GetAtlas()
-        if atlas and SLICED[atlas] and region.SetTextureSliceMargins then
-            local cap = Cap(atlas)
-            if on and cap then
-                if region.xpieCap ~= cap then
-                    region.xpieCap = cap
-                    pcall(region.SetTextureSliceMargins, region, cap, 0, cap, 0)
-                    if region.SetTextureSliceMode and Enum.UITextureSliceMode then
-                        pcall(region.SetTextureSliceMode, region, Enum.UITextureSliceMode.Stretched)
-                    end
-                end
-            elseif region.xpieCap then
-                region.xpieCap = nil
-                if region.ClearTextureSlice then pcall(region.ClearTextureSlice, region) end
+        if atlas and ART[atlas] then
+            local p = PiecesFor(region, atlas)
+            if p then
+                LayoutPieces(region, p)
+                region:SetAlpha(on and 0 or 1)
+                p.Sync()
             end
         end
     end
@@ -270,19 +315,18 @@ end
 -- ---------------------------------------------------------------------------
 -- Plugin
 -- ---------------------------------------------------------------------------
-function plugin:OnLogin()
+function part:OnLogin()
     -- The strip gets its segments with the first attackable target.
     finder:RegisterEvent("PLAYER_TARGET_CHANGED")
     finder:SetScript("OnEvent", function() C_Timer.After(0.1, TryFind) end)
     TryFind()
 end
 
-function plugin:Apply()
+function part:Apply()
     if strip then ApplyAllParts() end
 end
 
-function plugin:BuildSettings(page)
-    page:Tab("Range Strip")
+function part:BuildTab(page)
     page:Note("Tweaks Forever's range strip (its Interface > Bars and alerts > Range strip option must be on). It docks under the swing timer; these move it from there. The strip appears with an attackable target.")
 
     page:Header("Strip")
@@ -301,6 +345,8 @@ function plugin:BuildSettings(page)
         description = "0: Tweaks Forever's height (15, or 17 with icons). Taller segments squash the swing timer art less." })
     page:Checkbox({ key = "fixArt", label = "Unsquash Segment Art", icon = "INV_Fabric_Silk_02",
         description = "Draws each segment's swing timer frame in three pieces, so its end caps keep their shape instead of being squeezed with the bar. Off: Tweaks Forever's stretched art." })
+    page:Slider({ key = "capWidth", label = "End Cap Width", icon = "INV_Misc_Gear_01", min = 2, max = 40, step = 1, format = "%d",
+        description = "How much of the art's ends is kept unstretched, in the art's pixels (the frame art is 213 wide). Raise it until the ends look like the swing timer's; too far and the middle starts to repeat the ends." })
 
     page:Header("Band Label")
     page:Note("The band label is the one coloured line naming the band your target is in now (\"Dead zone\", \"Auto Shot\"). Segment names are the small names inside each segment. Tweaks Forever's Show band label and Show segment names options turn them on.")
@@ -318,10 +364,10 @@ function plugin:BuildSettings(page)
     page:Slider({ key = "nameSize", label = "Segment Name Size", icon = "INV_Misc_Book_11", min = 6, max = 24, step = 1, format = "%d",
         description = "The names inside each segment (the game's is 10)." })
     page:Button("Reset Range Strip", function()
-        local db = plugin.db
+        local db = ns.plugin.db
         for key, value in pairs({ stripX = 0, stripY = 0, stripWidth = 0, stripScale = 100,
             labelPos = "below", labelX = 0, labelY = 0, labelSize = 12, nameSize = 10,
-            fixArt = true, segHeight = 0 }) do
+            fixArt = true, capWidth = 8, segHeight = 0 }) do
             db[key] = value
         end
         core:SettingsChanged()
@@ -342,8 +388,8 @@ core:RegisterCommand("rangestrip", function()
     -- the end caps).
     for _, atlas in ipairs({ SEGMENT_ATLAS, BORDER_ATLAS }) do
         local info = C_Texture.GetAtlasInfo(atlas)
-        core:Print(("  atlas %s: %s x %s, cap %s"):format(atlas, info and info.width or "?", info and info.height or "?",
-            tostring(Cap(atlas))))
+        core:Print(("  atlas %s: %s x %s, cap %d, slicing API %s"):format(atlas, info and info.width or "?",
+            info and info.height or "?", DB().capWidth or 0, (next(pieces) or {}).SetTextureSliceMargins and "yes" or "no"))
     end
     for _, name in ipairs({ "SwingTimerRangedFrame", "SwingTimerMainHandFrame" }) do
         local timer = _G[name]

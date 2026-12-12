@@ -6,6 +6,7 @@
 --   page:Title("Zygor Guides")              -- fixed above the tabs
 --   page:Status(function() return "Active" end)
 --   page:Tab("Look")                         -- optional; one tab = no tab row
+--                                            -- (page.showTabs = true shows it anyway)
 --   page:Header("Step List")                 -- a section: gold heading + bronze rule
 --   page:Checkbox({ key, label, icon, description, note })
 --   page:Slider({ key, label, icon, description, min, max, step, format, range })
@@ -661,7 +662,7 @@ function PageMixin:LayoutFrame()
             y = y - math.ceil(self.subtitle:GetStringHeight() or 0) - 8
         end
     end
-    local tabbed = #self.tabs > 1
+    local tabbed = #self.tabs > 1 or (self.showTabs and #self.tabs == 1 and self.tabs[1].name ~= nil)
     if tabbed then
         local x = 2
         for _, tab in ipairs(self.tabs) do
