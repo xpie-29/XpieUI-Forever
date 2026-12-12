@@ -148,7 +148,19 @@ end
 local function Place(holder, panel)
     holder:ClearAllPoints()
     holder:SetPoint("CENTER", UIParent, "CENTER", panel.x or 0, panel.y or 0)
-    holder:SetSize(math.max(4, panel.width or 100), math.max(4, panel.height or 40))
+    holder:SetSize(math.max(8, panel.width or 100), math.max(8, panel.height or 40))
+end
+
+-- StartMoving / StartSizing track the cursor from the frame's top-left; a
+-- CENTER anchor would make a corner drag grow both sides at once. Re-anchor
+-- to the same spot by its top-left first (Place puts it back on CENTER after).
+local function AnchorTopLeft(holder)
+    local left, top = holder:GetLeft(), holder:GetTop()
+    if not (left and top) then return end
+    local w, h = holder:GetSize()
+    holder:ClearAllPoints()
+    holder:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+    holder:SetSize(w, h)
 end
 
 local function SelectIndex(index)
@@ -157,10 +169,13 @@ local function SelectIndex(index)
     addon:RefreshSettings()
 end
 
+local MOVER_LEVEL = 200          -- above any panel's level (0-50) and its art's children
+
 local function CreateMover(holder)
     local mover = CreateFrame("Button", nil, UIParent)
     mover:SetAllPoints(holder)
-    mover:SetFrameStrata("HIGH")
+    mover:SetFrameStrata("HIGH")     -- under the settings window (DIALOG)
+    mover:SetFrameLevel(MOVER_LEVEL)
     mover:EnableMouse(true)
     mover:RegisterForDrag("LeftButton")
     mover:RegisterForClicks("LeftButtonUp")
@@ -184,6 +199,7 @@ local function CreateMover(holder)
 
     mover:SetScript("OnDragStart", function()
         holder:SetMovable(true)
+        AnchorTopLeft(holder)
         holder:StartMoving()
         holder.dragging = true
     end)
@@ -211,14 +227,18 @@ local function CreateMover(holder)
     grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
     grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
     grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
-    grip:SetScript("OnMouseDown", function()
+    grip:SetFrameLevel(MOVER_LEVEL + 2)
+    grip:SetScript("OnMouseDown", function(_, button)
+        if button ~= "LeftButton" then return end
         holder:SetResizable(true)
         if holder.SetResizeBounds then holder:SetResizeBounds(8, 8)
         elseif holder.SetMinResize then holder:SetMinResize(8, 8) end
+        AnchorTopLeft(holder)
         holder:StartSizing("BOTTOMRIGHT")
         holder.dragging = true
     end)
     grip:SetScript("OnMouseUp", function()
+        if not holder.dragging then return end
         holder:StopMovingOrSizing()
         holder.dragging = nil
         local panel = List()[holder.index]
@@ -285,8 +305,11 @@ local function ApplyOne(index, panel)
         look = "tooltip"
         body = Body(holder, look)
     end
-    for key, b in pairs(holder.bodies) do
-        if b then b:SetShown(b == body) end
+    -- The holder has no art and stays shown (so a hidden panel's mover can
+    -- still drag it); Show only hides the body.
+    local visible = panel.shown ~= false
+    for _, b in pairs(holder.bodies) do
+        if b then b:SetShown(visible and b == body) end
     end
 
     if not holder.dragging then Place(holder, panel) end
@@ -297,7 +320,7 @@ local function ApplyOne(index, panel)
         SetLevelDeep(body, level)
         body:SetAlpha((panel.opacity or 100) / 100)
     end
-    holder:SetShown(panel.shown ~= false)
+    holder:Show()
 
     local mover = holder.mover
     mover:SetShown(unlocked)
@@ -326,6 +349,13 @@ function addon:ApplyArtPanels()
         frames[index]:Hide()
         frames[index].mover:Hide()
     end
+end
+
+-- Just the selected panel: what a slider calls on every tick of a drag.
+local function ApplySelected()
+    local db = XpieUIForeverDB and DB()
+    local index = db and db.selected
+    if index and db.list[index] then addon:SafeCall(ApplyOne, index, db.list[index]) end
 end
 
 function addon:AreArtPanelsUnlocked() return unlocked end
@@ -384,18 +414,26 @@ function addon:BuildArtPanelsPage()
 
     local function Sel() return addon:GetSelectedArtPanel() end
     -- A control on the selected panel: reads fall back to the new-panel
-    -- default, writes do nothing while there's no panel.
-    local function Field(key)
+    -- default; a write with no panel puts the control back. live (sliders):
+    -- MinimalSlider calls set on every tick of a drag, so only the selected
+    -- panel is re-applied and the page isn't rebuilt (nothing else on it
+    -- shows these values).
+    local function Field(key, live)
         return function()
             local p = Sel()
             if p and p[key] ~= nil then return p[key] end
             return NEW_PANEL[key]
         end, function(value)
             local p = Sel()
-            if not p then return end
+            if not p then addon:RefreshSettings() return end
+            if p[key] == value then return end
             p[key] = value
-            addon:ApplyArtPanels()
-            addon:RefreshSettings()
+            if live then
+                ApplySelected()
+            else
+                addon:ApplyArtPanels()
+                addon:RefreshSettings()
+            end
         end
     end
 
@@ -427,22 +465,35 @@ function addon:BuildArtPanelsPage()
         unlock:SetText(unlocked and "Lock Panels" or "Unlock Panels")
     end
 
-    local deleteArmed
-    local delete = page:Button("Delete Panel", function(self)
-        if not Sel() then return end
-        if deleteArmed then
-            deleteArmed = nil
-            self:SetText("Delete Panel")
+    -- Two clicks, on the same panel: the arm is the panel it was armed on,
+    -- so picking another panel in between (list or mover) disarms it.
+    local armedPanel, armCount = nil, 0
+    local delete
+    local function Disarm()
+        armedPanel = nil
+        delete:SetText("Delete Panel")
+    end
+    delete = page:Button("Click Again to Delete", function()
+        local p = Sel()
+        if not p then return end
+        if armedPanel == p then
+            Disarm()
             addon:DeleteSelectedArtPanel()
         else
-            deleteArmed = true
-            self:SetText("Click Again to Delete")
+            armedPanel = p
+            armCount = armCount + 1
+            local mine = armCount
+            delete:SetText("Click Again to Delete")
             C_Timer.After(5, function()
-                if deleteArmed then deleteArmed = nil; self:SetText("Delete Panel") end
+                if armedPanel and armCount == mine then Disarm() end
             end)
         end
     end)
-    page.refreshers[#page.refreshers + 1] = function() delete:SetEnabled(Sel() ~= nil) end
+    delete:SetText("Delete Panel")   -- sized for the longer text above
+    page.refreshers[#page.refreshers + 1] = function()
+        if armedPanel and armedPanel ~= Sel() then Disarm() end
+        delete:SetEnabled(Sel() ~= nil)
+    end
 
     page:Header("Look")
     local getName, setName = Field("name")
@@ -450,7 +501,9 @@ function addon:BuildArtPanelsPage()
         label = "Name", icon = "INV_Misc_Note_02", maxLetters = 40,
         description = "Shown in the Panel list and on the panel's mover.",
         get = getName,
-        set = function(value) if value ~= "" then setName(value) end end,
+        set = function(value)
+            if value ~= "" then setName(value) else addon:RefreshSettings() end   -- empty: put the name back
+        end,
     })
     local getLook, setLook = Field("look")
     page:Dropdown({
@@ -459,7 +512,7 @@ function addon:BuildArtPanelsPage()
         values = function() return addon.ART_PANEL_LOOKS end,
         get = getLook, set = setLook,
     })
-    local getOpacity, setOpacity = Field("opacity")
+    local getOpacity, setOpacity = Field("opacity", true)
     page:Slider({
         label = "Opacity", icon = "Spell_Shadow_Invisibility", min = 0, max = 100, step = 1, format = "%d%%",
         description = "The whole panel's opacity.",
@@ -474,25 +527,25 @@ function addon:BuildArtPanelsPage()
     })
 
     page:Header("Position and Size")
-    local getX, setX = Field("x")
+    local getX, setX = Field("x", true)
     page:Slider({
         label = "X", icon = "Ability_Rogue_Sprint", min = -halfW, max = halfW, step = 1, format = "%d",
         description = "Left or right of the screen's centre, to the panel's centre. The arrows step 1.",
         get = getX, set = setX,
     })
-    local getY, setY = Field("y")
+    local getY, setY = Field("y", true)
     page:Slider({
         label = "Y", icon = "Spell_Magic_FeatherFall", min = -halfH, max = halfH, step = 1, format = "%d",
         description = "Above or below the screen's centre, to the panel's centre. The arrows step 1.",
         get = getY, set = setY,
     })
-    local getW, setW = Field("width")
+    local getW, setW = Field("width", true)
     page:Slider({
         label = "Width", icon = "Trade_Engineering", min = 8, max = halfW * 2, step = 1, format = "%d",
         description = "The arrows step 1. You can also drag the mover's corner grip while unlocked.",
         get = getW, set = setW,
     })
-    local getH, setH = Field("height")
+    local getH, setH = Field("height", true)
     page:Slider({
         label = "Height", icon = "Spell_Nature_Earthquake", min = 8, max = halfH * 2, step = 1, format = "%d",
         description = "The arrows step 1. You can also drag the mover's corner grip while unlocked.",
@@ -507,7 +560,7 @@ function addon:BuildArtPanelsPage()
         values = function() return addon.ART_PANEL_STRATA end,
         get = getStrata, set = setStrata,
     })
-    local getLevel, setLevel = Field("level")
+    local getLevel, setLevel = Field("level", true)
     page:Slider({
         label = "Level", icon = "INV_Misc_Book_11", min = 0, max = 50, step = 1, format = "%d",
         description = "Order inside its layer: a higher level draws over a lower one, so one panel can sit over another.",
