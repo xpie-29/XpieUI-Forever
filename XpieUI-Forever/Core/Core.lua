@@ -151,6 +151,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
             XpieUIForeverDB = type(XpieUIForeverDB) == "table" and XpieUIForeverDB or {}
             CopyDefaults(XpieUIForeverDB, addon.defaults)
             XpieUIForeverDB.barsProbe = nil   -- left by a 0.11 test build
+            XpieUIForeverDB.microProbe = nil  -- left by a Fishing test build
             addon:OnShellLoaded()
             -- Camera crash recovery runs whether or not the Quest module is on.
             addon:SafeCall(addon.RecoverCamera, addon)

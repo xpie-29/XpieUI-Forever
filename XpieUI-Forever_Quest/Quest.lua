@@ -41,6 +41,8 @@ local plugin = core:RegisterPlugin("quest", {
         spoken   = true,  -- Spoken Integration (only when Spoken is installed)
         spokenLight = "ffffff",   -- Parchment Highlight: white: Spoken's deep red
         spokenDark  = "ffd100",   -- Dark Highlight: Spoken's gold
+        spokenBoxLocked = false,  -- Lock Spoken Box; spokenBoxPos = { x, y } once dragged (its top centre
+                                  -- against the screen's; absent = top centre)
         -- cameraBaseline: the player's own camera settings, saved at each clean
         -- logout, to put right a crash mid-conversation (the shell's
         -- Core/CameraRecovery.lua)
@@ -188,6 +190,12 @@ function plugin:BuildSettings(page)
         page:Checkbox({ key = "spoken", label = "Spoken Integration", icon = "UI_Chat",
             description = "Spoken's controls (Play/Stop, Previous, Next and Report) sit at the top of the quest, gossip and book windows, and the words being read are highlighted in the window's own text. Spoken's own player and subtitles stay hidden while a window is open. Off: Spoken works exactly as it does on its own." })
         page:Note("For every other line (zone lore, bosses, books and chatter), choose the XpieUI narrator style in Spoken's settings: those lines then show in XpieUI's small box at the top of the screen, with the words highlighted. Lines a quest, gossip or book window shows stay in that window.")
+        page:Checkbox({ key = "spokenBoxLocked", label = "Lock Spoken Box", icon = "INV_Misc_Key_03",
+            description = "Off: drag the small box with the left mouse button (while a line is showing) to put it anywhere. On: it stays put and clicks pass through it, except on its buttons." })
+        page:Button("Reset Spoken Box Position", function()
+            plugin.db.spokenBoxPos = nil
+            if plugin.PlaceSpokenBox then plugin.PlaceSpokenBox() end
+        end)
         local swatches = {
             { hex = "ffffff", name = "White" },
             { hex = "ffd100", name = "Gold" },
@@ -267,4 +275,5 @@ function plugin:Apply()
     if self.UpdateCamera then self.UpdateCamera() end
     if self.UpdateKeys then self.UpdateKeys() end
     if self.UpdateSpoken then self.UpdateSpoken() end
+    if self.PlaceSpokenBox then self.PlaceSpokenBox() end
 end

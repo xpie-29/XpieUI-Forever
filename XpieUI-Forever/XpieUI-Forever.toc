@@ -13,6 +13,7 @@ Core\Core.lua
 Core\XpieuiTweaks.lua
 Core\AddonBar.lua
 Core\Plugins.lua
+Core\Fishing.lua
 Core\CameraRecovery.lua
 Core\AddonPanels.lua
 Core\Kit.lua
