@@ -4,7 +4,7 @@
 --     scaled together, by scaling the parent they all hang from; Forever
 --     Fishing's own bar scale (Ctrl + drag) is set back to 1 so this governs
 --   * the fishing bar as Blizzard might have drawn it, like the Zygor module:
---     a tracker header bar with an editable title (Core/Panels.lua), the
+--     a tracker header bar with an editable title (Core/AddonPanels.lua), the
 --     content in a tooltip-style box under it (background and border
 --     opacity), compact: a 32px fish icon, the skill line in GameFontNormal,
 --     the status line small, the Fishing Key as Blizzard's red panel button,
