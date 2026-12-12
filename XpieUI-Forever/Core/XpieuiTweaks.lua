@@ -1,4 +1,4 @@
--- Tweaks.lua  (XpieUI-Forever)
+-- XpieuiTweaks.lua  (XpieUI-Forever)
 -- Small changes to the game's own UI, set on the settings' Tweaks tab.
 --
 -- Status bars (XP, reputation and the rest, Edit Mode's Status Bar 1 and 2):
@@ -37,7 +37,7 @@ addon.defaults.tweaks = {
     barArt = false,           -- action bar 1's frame on every other action bar
     bagBar = false,           -- the bag bar without its art, folding to backpack and keyring
     bagsFolded = true,
-    addonDrawer = false,      -- the addon button drawer (AddonDrawer.lua)
+    addonDrawer = false,      -- the addon button drawer (AddonBar.lua)
     drawerRows = 9,           -- its grid, the chest button at the bottom right cell
     drawerColumns = 2,
     drawerLocked = true,      -- unlocked: the chest moves by left-drag; drawerPos = where it was put (nil: by the micro menu)

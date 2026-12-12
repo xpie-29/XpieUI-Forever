@@ -3,7 +3,7 @@
 -- (default):
 --   * RestedXP's own backgrounds and borders transparent; its banner art,
 --     logo, class icon and resize grip hidden (the grip still works)
---   * a native background panel behind the whole window (Core/Panels.lua),
+--   * a native background panel behind the whole window (Core/AddonPanels.lua),
 --     its gold header bar on top titled "RestedXP"
 --   * the guide-name bar as a tracker section header (the art behind
 --     "Quests"): the name on one line, left, in gold, the bar moved up so it
@@ -500,7 +500,7 @@ local function ApplyNameBar()
 
     -- The row you see runs from the panel's header bar down to the list: the
     -- bar plus the panel's padding (the header sits `padding` above the bar,
-    -- see Panels.lua ApplyAnchors). The name is centred in that, so it moves
+    -- see AddonPanels.lua ApplyAnchors). The name is centred in that, so it moves
     -- up half the padding; re-done every time, as padding is a setting.
     if xpie and text then
         local pad = plugin.db.panel and plugin.db.panel.padding or 0

@@ -3,7 +3,7 @@
 -- Ported from XpieHUD_Zygor. Style "xpieui" (default):
 --   * Zygor's window chrome (backdrops) transparent, its title-bar logo hidden
 --   * Blizzard's font (STANDARD_TEXT_FONT) instead of Zygor's Open Sans
---   * a native background panel behind the window (Core/Panels.lua), its gold
+--   * a native background panel behind the window (Core/AddonPanels.lua), its gold
 --     header bar laid over Zygor's title bar, titled "Zygor"
 --   * title bar: Blizzard's gold settings gear and red close button
 --   * toolbar on the tracker's section-header art: gold step number, flat arrows

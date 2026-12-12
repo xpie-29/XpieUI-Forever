@@ -2,7 +2,7 @@
 -- The panel tool: named, free-standing art panels you place yourself, built
 -- only from Blizzard's own art (for example the action bar frame behind a
 -- swing timer). They don't anchor or snap to anything; module panels that
--- follow another addon's window are Panels.lua's job.
+-- follow another addon's window are AddonPanels.lua's job.
 --
 -- Saved in XpieUIForeverDB.artPanels:
 --   list      { panel, ... } in creation order
@@ -23,7 +23,7 @@
 
 local _, addon = ...
 
-local ACTIONBAR_ATLAS = "UI-HUD-ActionBar-Frame"         -- bar 1's frame (as Tweaks.lua uses it)
+local ACTIONBAR_ATLAS = "UI-HUD-ActionBar-Frame"         -- bar 1's frame (as XpieuiTweaks.lua uses it)
 local TRACKER_LAYOUT  = "UniqueCornersLayout"
 local TRACKER_KIT     = "common-opacity-background"
 local TOOLTIP_LAYOUT  = "TooltipDefaultDarkLayout"

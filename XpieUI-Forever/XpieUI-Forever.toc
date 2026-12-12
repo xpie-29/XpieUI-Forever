@@ -10,11 +10,11 @@
 ## Group: XpieUI-Forever
 
 Core\Core.lua
-Core\Tweaks.lua
-Core\AddonDrawer.lua
+Core\XpieuiTweaks.lua
+Core\AddonBar.lua
 Core\Plugins.lua
 Core\CameraRecovery.lua
-Core\Panels.lua
+Core\AddonPanels.lua
 Core\Kit.lua
 Core\Widgets.lua
 Core\ArtPanels.lua

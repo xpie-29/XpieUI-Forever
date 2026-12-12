@@ -44,7 +44,7 @@ local function ModuleRow(page, module)
     })
 end
 
--- Tweaks tab: small changes to the game's own UI (Tweaks.lua).
+-- Tweaks tab: small changes to the game's own UI (XpieuiTweaks.lua).
 local function StatusBarSection(page, i)
     local function DB() return XpieUIForeverDB.tweaks.statusBars[i] end
     local function Changed() addon:SettingsChanged() end

@@ -1,4 +1,4 @@
--- AddonDrawer.lua  (XpieUI-Forever)
+-- AddonBar.lua  (XpieUI-Forever)
 -- The addon button drawer (from XpieHUD's MinimapButtonButton module, built
 -- in here as WoW Forever has no MinimapButtonButton): a micro menu button
 -- left of the micro menu, with a chest icon in the micro menu's style, that

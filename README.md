@@ -18,7 +18,7 @@ Upgrading from 0.10 (one addon with built-in plugins): install all the folders a
 
 ## Panels (core)
 
-The **Panels** page of `/xui` makes free-standing art panels from Blizzard's own frame art: Action Bar (the frame behind action bar 1), Tooltip, Dialog, Quest Tracker or Window. Each panel has a name, look, opacity, X/Y position, width, height, layer (strata) and level. Unlock Panels (or `/xui panels`) shows a mover over each panel: drag to move, drag the corner grip to resize, click to pick it on the settings page. These panels don't anchor or snap to anything; panels that follow another addon's window belong to that module (`Core/Panels.lua`).
+The **Panels** page of `/xui` makes free-standing art panels from Blizzard's own frame art: Action Bar (the frame behind action bar 1), Tooltip, Dialog, Quest Tracker or Window. Each panel has a name, look, opacity, X/Y position, width, height, layer (strata) and level. Unlock Panels (or `/xui panels`) shows a mover over each panel: drag to move, drag the corner grip to resize, click to pick it on the settings page. These panels don't anchor or snap to anything; panels that follow another addon's window belong to that module (`Core/AddonPanels.lua`).
 
 ## Develop and test
 

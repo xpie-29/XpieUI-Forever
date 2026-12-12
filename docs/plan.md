@@ -35,7 +35,7 @@ XpieUI-Forever/            the addon (only this folder is deployed)
   XpieUI-Forever.toc       Interface 16001, SavedVariables XpieUIForeverDB
   Core/Core.lua            namespace XpieUI, CopyDefaults, Print, ApplyAll (+ after combat)
   Core/Plugins.lua         registry
-  Core/Panels.lua          native background panel (Quest Tracker / Tooltip looks)
+  Core/AddonPanels.lua          native background panel (Quest Tracker / Tooltip looks)
   Core/Widgets.lua         checkbox, slider, dropdown, edit box, panel section
   Core/Settings.lua        own settings window (native Edit Mode look, gamepad) + Options > AddOns entry
   Plugins/Zygor/Zygor.lua
@@ -47,7 +47,7 @@ Code is ported from these source files in `_assets/XpieHUD-main/`:
 | Source | Ported into |
 |---|---|
 | `XpieHUD_Core/Core.lua` (`RegisterModule`, `CopyDefaults`, `ApplyAll`) | `Core.lua` and `Plugins.lua` |
-| `XpieHUD_Core/Panels.lua` (`CreatePanel`, `NormalizePanelStyle`, `PANEL_DEFAULTS`) | `Panels.lua` |
+| `XpieHUD_Core/Panels.lua` (`CreatePanel`, `NormalizePanelStyle`, `PANEL_DEFAULTS`) | `AddonPanels.lua` |
 | `XpieHUD_Core/Settings.lua` (`Settings.RegisterCanvasLayoutCategory` / `Subcategory`) | `Widgets.lua` and `Settings.lua` |
 | `XpieHUD_Zygor/Zygor.lua` (924 lines) | `Plugins/Zygor/Zygor.lua` |
 

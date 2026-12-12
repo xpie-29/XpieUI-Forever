@@ -1,4 +1,4 @@
--- Panels.lua  (XpieUI-Forever)
+-- AddonPanels.lua  (XpieUI-Forever)
 -- Native background panels that plugins attach behind other addons' frames
 -- (e.g. the Zygor guide window). Ported from XpieHUD_Core/Panels.lua.
 --
