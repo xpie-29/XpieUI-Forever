@@ -26,6 +26,8 @@ local core = XpieUI
 local TARGET = "TweaksForever"
 local DOCK_GAP = 6                       -- Tweaks Forever's gap under the timer
 local SEGMENT_ATLAS = "ui-swingtimerbar-background"
+local BORDER_ATLAS = "ui-swingtimerbar-frame"
+local LABEL_HEIGHT = 20                  -- Tweaks Forever's band label row
 
 local plugin = core:RegisterPlugin("tweaksforever", {
     module      = addonName,
@@ -42,6 +44,8 @@ local plugin = core:RegisterPlugin("tweaksforever", {
         labelY      = 0,
         labelSize   = 12,       -- band label (GameFontNormal's size)
         nameSize    = 10,       -- segment names (GameFontHighlightSmall's size)
+        fixArt      = true,     -- segment frame art in three pieces (end caps unsquished)
+        segHeight   = 0,        -- segment height; 0: Tweaks Forever's (15, 17 with icons)
     },
 })
 
@@ -147,11 +151,75 @@ local function ApplyFonts()
     end
 end
 
+-- ---------------------------------------------------------------------------
+-- Segment art: Tweaks Forever stretches the swing timer's whole frame (end
+-- caps and all) across each short segment, so the caps come out squashed.
+-- Sliced instead: the caps keep their width and only the middle stretches.
+-- The cap width is taken as the art's height (the caps are about square);
+-- /xui rangestrip prints the art's real size to tune it.
+-- ---------------------------------------------------------------------------
+local SLICED = { [SEGMENT_ATLAS] = true, [BORDER_ATLAS] = true }
+local capOf = {}            -- [atlas] = cap width in the atlas's pixels
+
+local function Cap(atlas)
+    if capOf[atlas] == nil then
+        local info = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas)
+        local w, h = info and info.width or 0, info and info.height or 0
+        capOf[atlas] = (w > 0 and h > 0) and math.floor(math.min(h, w / 3)) or false
+    end
+    return capOf[atlas]
+end
+
+local function FixArt()
+    if not strip then return end
+    local on = DB().fixArt
+    for _, region in ipairs({ strip:GetRegions() }) do
+        local atlas = region:GetObjectType() == "Texture" and region.GetAtlas and region:GetAtlas()
+        if atlas and SLICED[atlas] and region.SetTextureSliceMargins then
+            local cap = Cap(atlas)
+            if on and cap then
+                if region.xpieCap ~= cap then
+                    region.xpieCap = cap
+                    pcall(region.SetTextureSliceMargins, region, cap, 0, cap, 0)
+                    if region.SetTextureSliceMode and Enum.UITextureSliceMode then
+                        pcall(region.SetTextureSliceMode, region, Enum.UITextureSliceMode.Stretched)
+                    end
+                end
+            elseif region.xpieCap then
+                region.xpieCap = nil
+                if region.ClearTextureSlice then pcall(region.ClearTextureSlice, region) end
+            end
+        end
+    end
+end
+
+-- Segment height: Tweaks Forever sets the strip's height to its segments
+-- (15, or 17 with icons) plus the 20-high label row when the label is on,
+-- and pins each segment's bottom that far above the strip's bottom. So a
+-- taller strip is taller segments, with the label row unchanged under them.
+local theirHeight
+local function ApplyHeight()
+    if not (strip and theirHeight) then return end
+    local want = DB().segHeight or 0
+    local height = theirHeight
+    if want > 0 then
+        local labelRow = theirHeight >= LABEL_HEIGHT + 15 and LABEL_HEIGHT or 0
+        height = labelRow + want
+    end
+    if math.abs((strip:GetHeight() or 0) - height) > 0.01 then
+        applying = true
+        strip:SetHeight(height)
+        applying = false
+    end
+end
+
 local function ApplyAllParts()
     Place()
     ApplyScale()
+    ApplyHeight()
     PlaceLabel()
     ApplyFonts()
+    FixArt()
 end
 
 local function Adopt(frame, bandLabel)
@@ -160,6 +228,7 @@ local function Adopt(frame, bandLabel)
     local point, rel, relPoint, x, y = strip:GetPoint(1)
     dock = { point = point, rel = rel, relPoint = relPoint, x = x, y = y }
     baseScale = strip:GetScale() or 1
+    theirHeight = strip:GetHeight()
 
     hooksecurefunc(strip, "SetPoint", function(_, p, r, rp, px, py)
         if applying then return end
@@ -175,7 +244,16 @@ local function Adopt(frame, bandLabel)
         baseScale = scale or 1
         ApplyScale()
     end)
-    hooksecurefunc(strip, "Show", ApplyFonts)
+    hooksecurefunc(strip, "SetHeight", function(_, height)
+        if applying then return end
+        theirHeight = height
+        ApplyHeight()
+    end)
+    -- New segments (art and names) appear as Tweaks Forever builds them.
+    hooksecurefunc(strip, "Show", function()
+        ApplyFonts()
+        FixArt()
+    end)
     ApplyAllParts()
 end
 
@@ -217,6 +295,13 @@ function plugin:BuildSettings(page)
     page:Slider({ key = "stripScale", label = "Scale", icon = "INV_Misc_Spyglass_02", min = 50, max = 200, step = 1, format = "%d%%",
         description = "On top of the swing timer's own scale, which the strip follows." })
 
+    page:Header("Segments")
+    page:Note("For no icons and equal segments, turn off Tweaks Forever's own Show icons option (Interface > Bars and alerts > Range strip): its icon tile is taken out of a segment's bar, so segments with icons come out shorter.")
+    page:Slider({ key = "segHeight", label = "Segment Height", icon = "Spell_Nature_Earthquake", min = 0, max = 40, step = 1, format = "%d",
+        description = "0: Tweaks Forever's height (15, or 17 with icons). Taller segments squash the swing timer art less." })
+    page:Checkbox({ key = "fixArt", label = "Unsquash Segment Art", icon = "INV_Fabric_Silk_02",
+        description = "Draws each segment's swing timer frame in three pieces, so its end caps keep their shape instead of being squeezed with the bar. Off: Tweaks Forever's stretched art." })
+
     page:Header("Band Label")
     page:Note("The band label is the one coloured line naming the band your target is in now (\"Dead zone\", \"Auto Shot\"). Segment names are the small names inside each segment. Tweaks Forever's Show band label and Show segment names options turn them on.")
     page:Dropdown({ key = "labelPos", label = "Position", icon = "INV_Misc_Note_01",
@@ -235,7 +320,8 @@ function plugin:BuildSettings(page)
     page:Button("Reset Range Strip", function()
         local db = plugin.db
         for key, value in pairs({ stripX = 0, stripY = 0, stripWidth = 0, stripScale = 100,
-            labelPos = "below", labelX = 0, labelY = 0, labelSize = 12, nameSize = 10 }) do
+            labelPos = "below", labelX = 0, labelY = 0, labelSize = 12, nameSize = 10,
+            fixArt = true, segHeight = 0 }) do
             db[key] = value
         end
         core:SettingsChanged()
@@ -252,4 +338,32 @@ core:RegisterCommand("rangestrip", function()
     core:Print(("Range strip: found, %s, docked to %s, width %d, scale %.2f, label %s.")
         :format(strip:IsShown() and "shown" or "hidden", rel and (rel:GetName() or "a frame") or "nothing",
         strip:GetWidth() or 0, strip:GetScale() or 1, DB().labelPos))
+    -- The art's own sizes, and how the game's swing timer draws it (to tune
+    -- the end caps).
+    for _, atlas in ipairs({ SEGMENT_ATLAS, BORDER_ATLAS }) do
+        local info = C_Texture.GetAtlasInfo(atlas)
+        core:Print(("  atlas %s: %s x %s, cap %s"):format(atlas, info and info.width or "?", info and info.height or "?",
+            tostring(Cap(atlas))))
+    end
+    for _, name in ipairs({ "SwingTimerRangedFrame", "SwingTimerMainHandFrame" }) do
+        local timer = _G[name]
+        if timer then
+            core:Print(("  %s: %d x %d"):format(name, timer:GetWidth() or 0, timer:GetHeight() or 0))
+            local function Dump(frame, depth)
+                for _, region in ipairs({ frame:GetRegions() }) do
+                    local atlas = region:GetObjectType() == "Texture" and region.GetAtlas and region:GetAtlas()
+                    if atlas then
+                        local l, t, r, b
+                        if region.GetTextureSliceMargins then l, t, r, b = region:GetTextureSliceMargins() end
+                        core:Print(("    %s%s %d x %d%s"):format(string.rep("  ", depth), atlas, region:GetWidth() or 0,
+                            region:GetHeight() or 0, l and (" slice %s,%s,%s,%s"):format(l, t, r, b) or ""))
+                    end
+                end
+                if depth < 2 then
+                    for _, child in ipairs({ frame:GetChildren() }) do Dump(child, depth + 1) end
+                end
+            end
+            Dump(timer, 0)
+        end
+    end
 end, "Check the Forever Addons module can see Tweaks Forever's range strip (testing)")
