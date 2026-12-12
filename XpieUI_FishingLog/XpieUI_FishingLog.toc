@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: XpieUI: The Fishing Log
+## Notes: The Fishing Log as part of XpieUI's one fishing system. Made to run beside Forever Fishing; works alone too. Needs TheFishingLog.
+## Author: Xpie
+## Version: 0.13.0
+## Dependencies: XpieUI
+## OptionalDeps: TheFishingLog
+## IconTexture: Interface\Icons\INV_Misc_Book_09
+## Category-enUS: User Interface
+## Group: XpieUI
+
+FishingLog.lua

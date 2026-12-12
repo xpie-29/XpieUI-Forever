@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: XpieUI: Forever Fishing
+## Notes: Forever Fishing in the native WoW Forever style. Needs ForeverFishing.
+## Author: Xpie
+## Version: 0.13.0
+## Dependencies: XpieUI
+## OptionalDeps: ForeverFishing
+# ForeverFishing loads first (OptionalDeps and alphabetical): its addon table
+# exists when this module's files run; its windows are built later, at login.
+## IconTexture: Interface\Icons\Trade_Fishing
+## Category-enUS: User Interface
+## Group: XpieUI
+
+Fishing.lua

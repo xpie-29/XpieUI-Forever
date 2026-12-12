@@ -8,10 +8,11 @@
 
 payload=$(cat)
 
-# Only files under the repo's addon folders: XpieUI-Forever/XpieUI-Forever/
-# (the shell) and XpieUI-Forever/XpieUI-Forever_*/ (the modules).
+# Only files under the repo's addon folders (the repo folder is still named
+# XpieUI-Forever): XpieUI-Forever/XpieUI/
+# (the shell) and XpieUI-Forever/XpieUI_*/ (the modules).
 # JSON escapes backslashes, so allow one or more of either separator.
-if ! printf '%s' "$payload" | grep -qiE 'XpieUI-Forever[\\/]+XpieUI-Forever(_[^\\/"]+)?[\\/]'; then
+if ! printf '%s' "$payload" | grep -qiE 'XpieUI-Forever[\\/]+XpieUI(_[^\\/"]+)?[\\/]'; then
 	exit 0
 fi
 

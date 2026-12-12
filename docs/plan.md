@@ -1,8 +1,8 @@
-# XpieUI-Forever: shell + Zygor plugin
+# XpieUI: shell + Zygor plugin
 
 ## Context
 
-Build **XpieUI-Forever**, a WoW Forever addon (client 1.60.1, Interface 16001). It is a settings shell with built-in plugins. Each plugin restyles a popular addon so it looks like Blizzard's native Forever UI. The first plugin is **Zygor Guides** (`ZygorGuidesViewerForever`).
+Build **XpieUI**, a WoW Forever addon (client 1.60.1, Interface 16001). It is a settings shell with built-in plugins. Each plugin restyles a popular addon so it looks like Blizzard's native Forever UI. The first plugin is **Zygor Guides** (`ZygorGuidesViewerForever`).
 
 The original XpieHUD (`_assets/XpieHUD-main`, git-ignored) is the reference. We port and adapt its Core, Panels, Settings and Zygor code. Its quest window features and other extensions are left out.
 
@@ -10,7 +10,7 @@ Decisions already made:
 
 | Topic | Decision |
 |---|---|
-| Packaging | One addon folder, `XpieUI-Forever`, with plugins built in. Each plugin turns on only when its target addon is loaded, and has its own Enabled switch. **Changed in 0.11:** the shell is the `XpieUI-Forever` addon and each plugin is its own module addon, `XpieUI-Forever_<Name>`, turned on or off in the AddOns list (see README). |
+| Packaging | One addon folder, `XpieUI`, with plugins built in. Each plugin turns on only when its target addon is loaded, and has its own Enabled switch. **Changed in 0.11:** the shell is the `XpieUI` addon and each plugin is its own module addon, `XpieUI_<Name>`, turned on or off in the AddOns list (see README). |
 | Shell scope | Settings panel, plugin registry, native background panels and settings widgets. No quest window features (the Quest plugin covers those). |
 | Art | Blizzard's built-in Forever art only. The one exception is Zygor's gold arrow, `arrow.tga`, copied from `_assets`. |
 | Code | Port and adapt XpieHUD. |
@@ -21,8 +21,8 @@ Defaults for the small open points (change them at review if you like):
 |---|---|
 | Addon icon | A Blizzard icon path (native-only) |
 | Slash command | `/xui` and `/xpieui` |
-| Settings name | "XpieUI Forever" |
-| Output | `/Applications/World of Warcraft/_forever_/Interface/AddOns/XpieUI-Forever/`, overwritten on each delivery |
+| Settings name | "XpieUI" |
+| Output | `/Applications/World of Warcraft/_forever_/Interface/AddOns/XpieUI/`, overwritten on each delivery |
 
 ## Repo layout
 
@@ -30,9 +30,9 @@ Defaults for the small open points (change them at review if you like):
 .gitignore                 _assets/, .DS_Store   (already written)
 docs/plan.md               copy of this plan, committed so Orca worktrees see it
 README.md
-Tools/deploy.sh            rsync -a --delete XpieUI-Forever/ → AddOns/XpieUI-Forever/
-XpieUI-Forever/            the addon (only this folder is deployed)
-  XpieUI-Forever.toc       Interface 16001, SavedVariables XpieUIForeverDB
+Tools/deploy.sh            rsync -a --delete XpieUI/ → AddOns/XpieUI/
+XpieUI/                    the addon (only this folder is deployed)
+  XpieUI.toc       Interface 16001, SavedVariables XpieUIDB
   Core/Core.lua            namespace XpieUI, CopyDefaults, Print, ApplyAll (+ after combat)
   Core/Plugins.lua         registry
   Core/AddonPanels.lua          native background panel (Quest Tracker / Tooltip looks)
@@ -109,7 +109,7 @@ Each delivery follows the same steps:
    - BugSack shows no errors on login or after `/reload`.
    - Settings persist across `/reload`.
 3. Check what each delivery adds:
-   - **Delivery 1:** `/xui` opens the XpieUI Forever window with General and Zygor pages, and Options > AddOns has an entry that opens it.
+   - **Delivery 1:** `/xui` opens the XpieUI window with General and Zygor pages, and Options > AddOns has an entry that opens it.
    - **Delivery 2:** Zygor's window is transparent, uses Blizzard's font, and has the native panel behind it, which resizes and hides with the window. The Original style restores Zygor's own look after `/reload`.
    - **Delivery 3:** the gear and close buttons, toolbar and tabs are styled; the step box opacity slider works; the gold arrow appears while navigating, and toggling it restores the previous skin.
 4. Commit once per delivery. You decide when to merge into `main`.
