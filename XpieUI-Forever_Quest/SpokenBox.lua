@@ -39,6 +39,7 @@ local SCROLL_EDGE = 0.85
 local TOP_OFFSET = -60       -- below the top edge of the screen
 
 local box, face, header, label, scroll, child, text
+local Place                 -- below: puts the box where it belongs
 local line                  -- { clip, paragraphs, map, span, lit, neighbor, cutP, cutByte, full }
 local fading = nil          -- seconds into the fade-out
 local elapsedSince = 0
@@ -104,7 +105,36 @@ local function Build()
     plugin:AddSpokenRowHost(box, function(rowFrame)
         rowFrame:SetPoint("TOPRIGHT", box, "TOPRIGHT", -PAD + 2, -PAD + 2)
     end)
+
+    -- Moving: left-drag (Lock Spoken Box off). Kept as its top centre against
+    -- the screen's, so the box still grows downward from where it was put.
+    box:SetMovable(true)
+    box:RegisterForDrag("LeftButton")
+    box:SetScript("OnDragStart", function(self)
+        if not plugin.db.spokenBoxLocked then self:StartMoving() end
+    end)
+    box:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local x = (self:GetLeft() + self:GetRight()) / 2 - UIParent:GetWidth() / 2
+        local y = self:GetTop() - UIParent:GetHeight()
+        plugin.db.spokenBoxPos = { x = x, y = y }
+        Place()
+    end)
 end
+
+-- Where the box goes: its saved spot, or the top centre of the screen
+function Place()
+    if not box then return end
+    local pos = plugin.db.spokenBoxPos
+    box:ClearAllPoints()
+    if pos then
+        box:SetPoint("TOP", UIParent, "TOP", pos.x, pos.y)
+    else
+        box:SetPoint("TOP", UIParent, "TOP", 0, TOP_OFFSET)
+    end
+    box:EnableMouse(not plugin.db.spokenBoxLocked)
+end
+plugin.PlaceSpokenBox = function() Place() end
 
 local function SetSpeaker(present)
     if not face then return end
@@ -244,8 +274,7 @@ local function ShowLine(clip, narrated)
     SetSpeaker(present)
     Layout()
 
-    box:ClearAllPoints()
-    box:SetPoint("TOP", UIParent, "TOP", 0, TOP_OFFSET)
+    Place()
     fading, elapsedSince = nil, TICK
     box:SetAlpha(1)
     box:Show()
