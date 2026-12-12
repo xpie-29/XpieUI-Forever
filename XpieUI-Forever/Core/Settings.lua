@@ -714,6 +714,7 @@ end
 function addon:CreateSettings()
     if window then return end
     local pageList = { { title = "General", page = BuildMainPage() } }
+    pageList[#pageList + 1] = { title = "Panels", page = addon:BuildArtPanelsPage() }
     for _, plugin in ipairs(self.plugins) do
         pageList[#pageList + 1] = { title = plugin.title, page = BuildPluginPage(plugin) }
     end

@@ -113,6 +113,7 @@ function addon:ApplyAll()
     end
     self:SafeCall(self.ApplyTweaks, self)
     self:SafeCall(self.ApplyAddonDrawer, self)
+    self:SafeCall(self.ApplyArtPanels, self)
     for _, plugin in ipairs(self.plugins) do
         if plugin.Apply and self:IsPluginRunning(plugin) then
             self:SafeCall(plugin.Apply, plugin)

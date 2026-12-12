@@ -16,6 +16,10 @@ A module only runs when the addon it styles is loaded. Settings live in the shel
 
 Upgrading from 0.10 (one addon with built-in plugins): install all the folders and restart WoW (new addons need a restart, not a `/reload`). A plugin you had turned off in XpieUI's settings is turned off in the AddOns list instead, with a note in chat.
 
+## Panels (core)
+
+The **Panels** page of `/xui` makes free-standing art panels from Blizzard's own frame art: Action Bar (the frame behind action bar 1), Tooltip, Dialog, Quest Tracker or Window. Each panel has a name, look, opacity, X/Y position, width, height, layer (strata) and level. Unlock Panels (or `/xui panels`) shows a mover over each panel: drag to move, drag the corner grip to resize, click to pick it on the settings page. These panels don't anchor or snap to anything; panels that follow another addon's window belong to that module (`Core/Panels.lua`).
+
 ## Develop and test
 
 - Each addon is a folder at the repo root, named like its `.toc`: `XpieUI-Forever/` and `XpieUI-Forever_<Name>/`. A new module only needs a folder with `## Dependencies: XpieUI-Forever`, `## Group: XpieUI-Forever`, and a `RegisterPlugin` call with `module = addonName` (see `XpieUI-Forever/Core/Plugins.lua`). The rest of the repo (docs, tools) never ships.
@@ -28,6 +32,7 @@ Upgrading from 0.10 (one addon with built-in plugins): install all the folders a
 |---|---|
 | `/xui`, `/xpieui` | Open or close the settings window (also reachable from Options > AddOns > XpieUI Forever) |
 | `/xui status` | Each module's state |
+| `/xui panels` | Unlock or lock the art panels for dragging |
 | `/xui reset` | Reset all settings (type twice) |
 | `/xui rxp` | Check the RestedXP module can see RestedXP (testing) |
 | `/xui zygor` | Check the Zygor module can see Zygor (testing) |

@@ -2,7 +2,7 @@
 ## Title: XpieUI Forever: RestedXP Guides
 ## Notes: RestedXP Guides' guide window in the native WoW Forever style. Needs RXPGuides.
 ## Author: Xpie
-## Version: 0.11.0
+## Version: 0.12.0
 ## Dependencies: XpieUI-Forever
 ## OptionalDeps: RXPGuides
 # RXPGuides loads first, so its guide window exists when this module loads.
