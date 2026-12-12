@@ -31,8 +31,8 @@ local FEWER_BELOW = 50       -- under this width (%), every other divider: 10 se
 
 addon.defaults.tweaks = {
     statusBars = {
-        { custom = false },   -- width (% of the full bar) and height: nil = the game's
-        { custom = false },
+        { custom = false, pos = false },   -- width (% of the full bar) and height: nil = the game's;
+        { custom = false, pos = false },   -- pos: placed at x, y (bottom centre from the screen's) instead of Edit Mode's
     },
     barArt = false,           -- action bar 1's frame on every other action bar
     bagBar = false,           -- the bag bar without its art, folding to backpack and keyring
@@ -149,7 +149,62 @@ local function Resize(c, w, h, fewer, s)
     end
 end
 
+-- Custom Position: the bar's bottom centre at x, y from the screen's bottom
+-- centre, in the bar's own units, 1px at a time. Edit Mode's anchor is kept
+-- (whatever it last set) and put back when this is turned off.
+local function ScreenRatio(c)
+    local mine = c:GetEffectiveScale()
+    return mine > 0 and UIParent:GetEffectiveScale() / mine or 1
+end
+
+-- Where the bar is now, as x, y (to start the sliders from).
+function addon:GetStatusBarPosition(i)
+    local c = Container(i)
+    local db = BarDB(i)
+    if db and db.x and db.y then return db.x, db.y end
+    if not c or not c:GetCenter() then return 0, 0 end
+    local cx = c:GetCenter()
+    local ux = UIParent:GetCenter() * ScreenRatio(c)
+    return math.floor(cx - ux + 0.5), math.floor((c:GetBottom() or 0) + 0.5)
+end
+
+-- The sliders' range: the screen, in the bar's units.
+function addon:GetStatusBarRange(i)
+    local c = Container(i)
+    local r = c and ScreenRatio(c) or 1
+    return math.floor(UIParent:GetWidth() * r / 2), math.floor(UIParent:GetHeight() * r)
+end
+
+local function ApplyPosition(i)
+    local c = Container(i)
+    local db = BarDB(i)
+    if not (c and db) then return end
+    local s = state[i] or {}
+    state[i] = s
+    if db.pos then
+        if not (db.x and db.y) then db.x, db.y = addon:GetStatusBarPosition(i) end
+        local p, rel, rp, x, y = c:GetPoint(1)
+        local ours = p == "BOTTOM" and rel == UIParent and rp == "BOTTOM" and c:GetNumPoints() == 1
+            and math.abs((x or 0) - db.x) < 0.01 and math.abs((y or 0) - db.y) < 0.01
+        if ours then return end
+        -- Not ours: Edit Mode's anchor (all its points), latest kept, to put back later
+        s.anchor = {}
+        for n = 1, c:GetNumPoints() do s.anchor[n] = { c:GetPoint(n) } end
+        s.placed = true
+        c:ClearAllPoints()
+        c:SetPoint("BOTTOM", UIParent, "BOTTOM", db.x, db.y)
+    elseif s.placed then
+        s.placed = nil
+        if s.anchor and #s.anchor > 0 then
+            c:ClearAllPoints()
+            for _, point in ipairs(s.anchor) do c:SetPoint(unpack(point)) end
+        end
+        s.anchor = nil
+    end
+end
+
 local function ApplyBar(i)
+    ApplyPosition(i)
     local c = Container(i)
     local db = BarDB(i)
     if not (c and db) then return end
@@ -610,7 +665,7 @@ local function Reapply()
     local any = false
     for i = 1, #CONTAINERS do
         local db = BarDB(i)
-        if (db and db.custom) or (state[i] and state[i].target) then any = true end
+        if (db and (db.custom or db.pos)) or (state[i] and (state[i].target or state[i].placed)) then any = true end
     end
     if ArtOn() or next(saved) or BagsOn() or (bagArrow and bagArrow:IsShown()) then any = true end
     if not any then return end
@@ -637,6 +692,7 @@ function addon:HookTweaks()
                 if type(c[method]) == "function" then hooksecurefunc(c, method, Reapply) end
             end
             c:HookScript("OnSizeChanged", Reapply)
+            hooksecurefunc(c, "SetPoint", Reapply)   -- Edit Mode placed it: ours back (Custom Position)
         end
     end
     for _, name in ipairs(ART_BARS) do

@@ -67,6 +67,30 @@ local function StatusBarSection(page, i)
         get = function() return select(2, addon:GetStatusBarSize(i)) end,
         set = function(value) DB().height = value; Changed() end,
     })
+    page:Checkbox({
+        label = "Custom Position", icon = "Ability_Rogue_Sprint",
+        description = "Status Bar " .. i .. " placed by the X and Y below, 1 pixel at a time, instead of by Edit Mode (which can't drag it while this is on). Starts where the bar is now. Off: back to Edit Mode's place. The cast bar on the stack follows the bars.",
+        get = function() return DB().pos end,
+        set = function(value)
+            if value and not (DB().x and DB().y) then DB().x, DB().y = addon:GetStatusBarPosition(i) end
+            DB().pos = value and true or false
+            Changed()
+        end,
+    })
+    page:Slider({
+        label = "X", icon = "Ability_Rogue_Sprint", min = -1000, max = 1000, step = 1, format = "%d",
+        range = function() local half = addon:GetStatusBarRange(i); return -half, half end,
+        description = "The bar's centre, left or right of the screen's centre. The arrows step 1. Used while Custom Position is on.",
+        get = function() return (addon:GetStatusBarPosition(i)) end,
+        set = function(value) DB().x = value; if not DB().y then DB().y = select(2, addon:GetStatusBarPosition(i)) end; Changed() end,
+    })
+    page:Slider({
+        label = "Y", icon = "Spell_Magic_FeatherFall", min = 0, max = 1000, step = 1, format = "%d",
+        range = function() local _, tall = addon:GetStatusBarRange(i); return 0, tall end,
+        description = "The bar's bottom, up from the screen's bottom. The arrows step 1. Used while Custom Position is on.",
+        get = function() return select(2, addon:GetStatusBarPosition(i)) end,
+        set = function(value) DB().y = value; if not DB().x then DB().x = (addon:GetStatusBarPosition(i)) end; Changed() end,
+    })
 end
 
 local function BuildTweaksTab(page)
