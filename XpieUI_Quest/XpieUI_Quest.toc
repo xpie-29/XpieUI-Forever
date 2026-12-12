@@ -10,6 +10,7 @@
 ## Category-enUS: User Interface
 ## Group: XpieUI
 
+CameraRecovery.lua
 Quest.lua
 Choice.lua
 Position.lua

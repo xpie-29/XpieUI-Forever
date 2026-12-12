@@ -1,7 +1,8 @@
--- QuestCameraRecovery.lua  (XpieUI)
--- Crash recovery for the Quest module's Speaker Camera (XpieUI_Quest,
--- Camera.lua). Kept in the shell so it runs even while that module is off
--- and not loaded.
+-- CameraRecovery.lua  (XpieUI_Quest module)
+-- Crash recovery for the Speaker Camera (Camera.lua), and the camera values
+-- the module's files share. Loaded first in the module: the recovery runs
+-- after the shell has loaded (XpieUIDB exists) and before Quest.lua sets up
+-- the module's settings.
 --
 -- Every clean logout saves the player's own values of the settings the
 -- camera changes (the baseline), in XpieUIDB.plugins.quest. Saved
@@ -9,34 +10,36 @@
 -- the baseline from the last clean logout. At the next load, a setting that
 -- differs from it and holds a value the camera sets is put back. Nothing is
 -- saved or put back while a camera addon (CAMERA_ADDONS) is loaded or on.
+-- (A crash, then this module turned off before the next login: nothing is
+-- put back until the module is on again.)
 --
--- Also here, because both sides need them: the camera addons list, the
--- settings the camera changes, and blocking Blizzard's experimental-camera
--- warning (the test_camera* settings).
+-- Shared with the module's other files through its namespace (ns): the
+-- camera addons list, the settings the camera changes, IsControllerUI and
+-- blocking Blizzard's experimental-camera warning (the test_camera* settings).
 
-local _, addon = ...
+local _, ns = ...
 
 local GetCVar, SetCVar = C_CVar.GetCVar, C_CVar.SetCVar
 
 -- Camera addons the Speaker Camera stands down for (it would fight their
 -- camera settings). Folder names, also shown in the setting's text.
-addon.CAMERA_ADDONS = {
+ns.CAMERA_ADDONS = {
     "DynamicCam",
 }
 
-addon.CAMERA_FOV_ZOOMED = 75
-addon.CAMERA_STRENGTH = "test_cameraTargetFocusInteractStrengthPitch"
-addon.CAMERA_SHOULDER = "test_cameraOverShoulder"
+ns.CAMERA_FOV_ZOOMED = 75
+ns.CAMERA_STRENGTH = "test_cameraTargetFocusInteractStrengthPitch"
+ns.CAMERA_SHOULDER = "test_cameraOverShoulder"
 
 -- The controller UI lays temporary values over these (Blizzard_Gamepad).
-addon.CAMERA_CONTROLLER_CVARS = {
+ns.CAMERA_CONTROLLER_CVARS = {
     "CameraFollowYawSpeed", "CameraFollowPitchSpeed", "CameraFollowPitchStrength",
     "CameraFollowPitchDeadZone", "CameraReduceUnexpectedMovement", "CameraKeepCharacterCentered",
 }
 
 -- A camera addon loaded, or enabled for this character (at our own load,
 -- one that loads after us isn't loaded yet).
-function addon:CameraAddonPresent()
+function ns:CameraAddonPresent()
     local character = UnitName("player")
     for _, name in ipairs(self.CAMERA_ADDONS) do
         if C_AddOns.IsAddOnLoaded(name) then return true end
@@ -49,7 +52,7 @@ function addon:CameraAddonPresent()
     return false
 end
 
-function addon:IsControllerUI()
+function ns:IsControllerUI()
     if InputUtil and InputUtil.IsGamepadUIEnabled then
         local ok, on = pcall(InputUtil.IsGamepadUIEnabled)
         return ok and on
@@ -61,7 +64,7 @@ end
 -- GameEvent.UnregisterInternalEvent, which removes Blizzard's own handler
 -- for it. Only when the camera is about to be used, or a crash leftover is
 -- being put back. cameraWarningBlocked: it worked (the camera needs it).
-function addon:BlockCameraWarning()
+function ns:BlockCameraWarning()
     if self.cameraWarningBlocked then return end
     if GameEvent and GameEvent.UnregisterInternalEvent then
         self.cameraWarningBlocked = true
@@ -72,18 +75,18 @@ end
 -- [cvar] = the value the camera sets, or true for one it eases (any value).
 local CAMERA_VALUES = {
     test_cameraTargetFocusInteractEnable = "1",
-    [addon.CAMERA_STRENGTH] = true,
+    [ns.CAMERA_STRENGTH] = true,
     test_cameraTargetFocusInteractStrengthYaw = "0",
     test_cameraHeadMovementStrength = "0",
     CameraKeepCharacterCentered = "0",
     CameraReduceUnexpectedMovement = "0",
-    [addon.CAMERA_SHOULDER] = true,
-    cameraFov = tostring(addon.CAMERA_FOV_ZOOMED),
+    [ns.CAMERA_SHOULDER] = true,
+    cameraFov = tostring(ns.CAMERA_FOV_ZOOMED),
 }
 -- At logout under the controller UI the value read isn't the player's saved
 -- one: left out of the baseline.
 local CONTROLLER_SET = {}
-for _, cvar in ipairs(addon.CAMERA_CONTROLLER_CVARS) do CONTROLLER_SET[cvar] = true end
+for _, cvar in ipairs(ns.CAMERA_CONTROLLER_CVARS) do CONTROLLER_SET[cvar] = true end
 
 local function Set(cvar, value)
     pcall(SetCVar, cvar, value)
@@ -103,11 +106,11 @@ local function QuestDB()
     return type(db) == "table" and db or nil
 end
 
--- At the shell's load, before the Quest module's files run.
-function addon:RecoverCamera()
+-- At the module's load, before Quest.lua runs.
+local function RecoverCamera()
     local db = QuestDB()
     db = db and db.cameraBaseline
-    if type(db) ~= "table" or self:CameraAddonPresent() then return end
+    if type(db) ~= "table" or ns:CameraAddonPresent() then return end
     -- The eased settings (any value) are put back only when the camera may
     -- have been running: a value the player changed themselves is kept when
     -- both modes' fixed settings show it idle. Read before the loop resets them.
@@ -121,14 +124,14 @@ function addon:RecoverCamera()
         local saved, now = db[cvar], GetCVar(cvar)
         if saved ~= nil and now ~= nil and not SameValue(now, saved)
             and (ours == true and not idle or SameValue(now, ours)) then
-            if cvar:find("^test_camera") then self:BlockCameraWarning() end
+            if cvar:find("^test_camera") then ns:BlockCameraWarning() end
             Set(cvar, saved)
         end
     end
 end
 
--- At logout, after the plugins' OnLogout (the camera put back).
-function addon:SaveCameraBaseline()
+-- At logout, after Camera.lua's OnLogout has put the camera back.
+function ns:SaveCameraBaseline()
     local db = QuestDB()
     if not db then return end
     db.cameraBackup = nil   -- older builds' key
@@ -140,3 +143,5 @@ function addon:SaveCameraBaseline()
     end
     db.cameraBaseline = baseline
 end
+
+xpcall(RecoverCamera, geterrorhandler())

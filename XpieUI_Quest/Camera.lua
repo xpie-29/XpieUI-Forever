@@ -16,19 +16,18 @@
 -- steps along the same curve rather than handed to the game in one jump.
 -- Closing the window eases everything back the same way (gossip -> quest
 -- counts as one conversation); combat and logout put it back at once. Stands
--- down while a camera addon is loaded (CAMERA_ADDONS in the shell's
--- Core/QuestCameraRecovery.lua).
+-- down while a camera addon is loaded (CAMERA_ADDONS in CameraRecovery.lua).
 --
 -- Crash recovery (the baseline saved at every clean logout, put back at the
--- next load) is in the shell, Core/QuestCameraRecovery.lua, so it runs even while
--- this module is off. The shell's logout calls OnLogout below (the camera
--- put back at once) before it saves the baseline.
+-- next load) is in CameraRecovery.lua. OnLogout below puts the camera back
+-- at once, then saves the baseline.
 --
 -- Blizzard's experimental-camera warning (the test_camera* settings) is
--- switched off by the shell (BlockCameraWarning), only when the camera is
+-- switched off by CameraRecovery.lua (BlockCameraWarning), only when the camera is
 -- about to be used, or a crash leftover is being put back; the camera never
 -- touches a test_camera* setting unless it worked.
 
+local _, ns = ...
 local core = XpieUI
 local plugin = core.questPlugin
 
@@ -38,11 +37,11 @@ local EASE_TIME = 1.0
 local MIN_ZOOM_TIME = 0.6        -- a zoom that starts late (model still loading) still eases
 local ZOOM_MULTIPLIER = 2.5      -- camera distance per step of the height table
 local FALLBACK_HEIGHT = 3        -- NPC couldn't be measured
-local FOV_ZOOMED = core.CAMERA_FOV_ZOOMED
+local FOV_ZOOMED = ns.CAMERA_FOV_ZOOMED
 local SHOULDER_DEFAULT = 1.5
 local MOUNTED_MULTIPLIER = 4.8   -- mounts: keep the speaker clear of the window (window on the right)
-local STRENGTH = core.CAMERA_STRENGTH
-local SHOULDER = core.CAMERA_SHOULDER
+local STRENGTH = ns.CAMERA_STRENGTH
+local SHOULDER = ns.CAMERA_SHOULDER
 local FOCUS_CVARS = {
     test_cameraTargetFocusInteractEnable = 1,
     [STRENGTH] = 0,               -- eased to 1
@@ -55,7 +54,7 @@ local FOCUS_CVARS = {
 -- the camera follows and re-centres differently there. They're lifted for
 -- the conversation, so it moves the same way with either input, and laid
 -- back on afterwards.
-local CONTROLLER_CVARS = core.CAMERA_CONTROLLER_CVARS
+local CONTROLLER_CVARS = ns.CAMERA_CONTROLLER_CVARS
 -- Druid forms: shoulder offset per form.
 local FORM_OFFSET = { [1] = 1.0, [2] = 1.0, [3] = 1.1, [4] = 0.9, [5] = 0.9, [27] = 0.55, [29] = 0.55, [31] = 1.0 }
 
@@ -98,12 +97,12 @@ local function Num(cvar, default)
 end
 
 local function ControllerUI()
-    return core:IsControllerUI()
+    return ns:IsControllerUI()
 end
 
 -- Blizzard's experimental-camera warning (the shell's, see the top of the file)
 local function BlockWarning()
-    core:BlockCameraWarning()
+    ns:BlockCameraWarning()
 end
 
 -- ---------------------------------------------------------------------------
@@ -456,7 +455,7 @@ local function Restore(instant)
 end
 
 local function CameraOn()
-    return plugin:IsLive() and plugin.db.camera and core.cameraWarningBlocked and not plugin:CameraAddonPresent()
+    return plugin:IsLive() and plugin.db.camera and ns.cameraWarningBlocked and not plugin:CameraAddonPresent()
 end
 
 local function Update()
@@ -515,9 +514,10 @@ events:SetScript("OnEvent", function(_, event)
 end)
 
 -- Logout: the camera put back at once, whether or not the plugin is on.
--- The shell then saves the crash-recovery baseline (Core/QuestCameraRecovery.lua).
+-- Then the crash-recovery baseline is saved (CameraRecovery.lua).
 function plugin:OnLogout()
     Restore(true)
+    ns:SaveCameraBaseline()
 end
 
 local function CameraWanted()

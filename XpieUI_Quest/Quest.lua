@@ -15,7 +15,7 @@
 -- down (no hooks act) while one of those is loaded, until the player picks.
 -- Picking the other addon turns this module off in the AddOns list.
 
-local addonName = ...
+local addonName, ns = ...
 local core = XpieUI
 
 -- Quest-window addons this module can't run beside. Folder names: used to
@@ -25,9 +25,9 @@ local core = XpieUI
 -- Module setting and the General page's Quest Windows switch follow.
 local INCOMPATIBLE = core:GetIncompatible(addonName)
 
--- Camera addons the Speaker Camera stands down for: listed in the shell
--- (Core/QuestCameraRecovery.lua), whose crash recovery needs them too.
-local CAMERA_ADDONS = core.CAMERA_ADDONS
+-- Camera addons the Speaker Camera stands down for: listed in CameraRecovery.lua,
+-- next to the crash recovery that needs them too.
+local CAMERA_ADDONS = ns.CAMERA_ADDONS
 
 local plugin = core:RegisterPlugin("quest", {
     module      = addonName,
@@ -44,8 +44,8 @@ local plugin = core:RegisterPlugin("quest", {
         spokenBoxLocked = false,  -- Lock Spoken Box; spokenBoxPos = { x, y } once dragged (its top centre
                                   -- against the screen's; absent = top centre)
         -- cameraBaseline: the player's own camera settings, saved at each clean
-        -- logout, to put right a crash mid-conversation (the shell's
-        -- Core/QuestCameraRecovery.lua)
+        -- logout, to put right a crash mid-conversation
+        -- (CameraRecovery.lua)
         -- point: { left, top } of the windows in UIParent units (absent =
         -- where Blizzard puts them). Set by dragging or Move Windows.
     },
@@ -78,7 +78,7 @@ function plugin:LoadedOthers() return Filter(IsLoaded) end
 
 -- A camera addon loaded, or enabled for this character (the shell's).
 function plugin:CameraAddonPresent()
-    return core:CameraAddonPresent()
+    return ns:CameraAddonPresent()
 end
 
 function plugin:OtherAddonLoaded()

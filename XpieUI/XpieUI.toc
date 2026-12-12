@@ -19,7 +19,6 @@ Core\XpieuiTweaks.lua
 Core\AddonBar.lua
 Core\Plugins.lua
 Core\Fishing.lua
-Core\QuestCameraRecovery.lua
 Core\AddonPanels.lua
 Core\Kit.lua
 Core\Widgets.lua

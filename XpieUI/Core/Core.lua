@@ -187,8 +187,6 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
             XpieUIDB.barsProbe = nil   -- left by a 0.11 test build
             XpieUIDB.microProbe = nil  -- left by a Fishing test build
             addon:OnShellLoaded()
-            -- Camera crash recovery runs whether or not the Quest module is on.
-            addon:SafeCall(addon.RecoverCamera, addon)
         else
             addon:OnOtherAddonLoaded(arg1)
         end
@@ -202,9 +200,8 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         addon.applyPending = nil
         addon:ApplyAll()
     elseif event == "PLAYER_LOGOUT" then
-        -- The only logout handler, so the order is fixed: the plugins put
-        -- things back (the camera), then the camera baseline is saved.
+        -- Each plugin's OnLogout puts back what it changed (the Quest
+        -- module's camera, then its crash-recovery baseline).
         addon:OnPlayerLogout()
-        addon:SafeCall(addon.SaveCameraBaseline, addon)
     end
 end)
