@@ -1,12 +1,12 @@
--- Fishing.lua  (XpieUI)
--- One fishing system out of the fishing modules, so Forever Fishing and The
--- Fishing Log read as one feature Blizzard added, with either addon alone or
--- both. No module reads another: each tells the shell what it has, and the
--- shell joins them up.
+-- GoFishing.lua  (XpieUI_Fishing module, loaded first)
+-- One fishing system out of the module's two halves, so Forever Fishing and
+-- The Fishing Log read as one feature Blizzard added, with either addon alone
+-- or both. ForeverFishing.lua and FishingLog.lua never read each other: each
+-- tells this hub what it has (ns.Fishing), and the hub joins them up.
 --
 --   * Go Fishing: one switch. The "Go Fishing" macro (/xui fish) starts or
---     stops every fishing module together. Each registers a part:
---       core.Fishing:Register(id, {
+--     stops both halves together. Each registers a part:
+--       ns.Fishing:Register(id, {
 --           title   = "...",
 --           order   = 10,                 -- start order (low first)
 --           casting = true,               -- it casts (one key) when on
@@ -21,14 +21,15 @@
 --     (SetInfo); a module whose window shows it says so (SetHost) and listens
 --     (OnInfo). Actions (SetAction / Run) are what a row's button does.
 
-local _, addon = ...
+local _, ns = ...
+local core = XpieUI
 
 local F = {
     parts = {}, order = {}, reported = {},
     info = {}, listeners = {},
     actions = {}, hosts = {},
 }
-addon.Fishing = F
+ns.Fishing = F
 
 local MACRO = "Go Fishing"
 local MACRO_ICON = 136245          -- Interface\Icons\Trade_Fishing
@@ -75,7 +76,7 @@ local function Each(method)
     busy = true
     for _, id in ipairs(F.order) do
         local part = F.parts[id]
-        if part[method] then addon:SafeCall(part[method], part) end
+        if part[method] then core:SafeCall(part[method], part) end
     end
     busy = false
     for _, id in ipairs(F.order) do F.reported[id] = PartOn(F.parts[id]) end
@@ -83,7 +84,7 @@ end
 
 function F:Start()
     if InCombatLockdown() then
-        addon:Print("You can't start fishing in combat.")
+        core:Print("You can't start fishing in combat.")
         return
     end
     Each("Start")
@@ -91,7 +92,7 @@ end
 
 function F:Stop()
     if InCombatLockdown() then
-        addon:Print("You can't stop fishing in combat.")
+        core:Print("You can't stop fishing in combat.")
         return
     end
     Each("Stop")
@@ -99,7 +100,7 @@ end
 
 function F:Toggle()
     if not self:HasParts() then
-        addon:Print("Go Fishing needs a fishing module: Forever Fishing or The Fishing Log, with its addon on.")
+        core:Print("Go Fishing needs Forever Fishing or The Fishing Log turned on in the AddOns list.")
         return
     end
     if self:IsOn() then self:Stop() else self:Start() end
@@ -129,7 +130,7 @@ end
 function F:SetInfo(key, value)
     if self.info[key] == value then return end
     self.info[key] = value
-    for _, fn in ipairs(self.listeners) do addon:SafeCall(fn, key, value) end
+    for _, fn in ipairs(self.listeners) do core:SafeCall(fn, key, value) end
 end
 
 function F:GetInfo(key) return self.info[key] end
@@ -141,7 +142,7 @@ function F:SetHost(id, on)
     on = on and true or nil
     if self.hosts[id] == on then return end
     self.hosts[id] = on
-    for _, listener in ipairs(self.listeners) do addon:SafeCall(listener, "host", self:HasHost()) end
+    for _, listener in ipairs(self.listeners) do core:SafeCall(listener, "host", self:HasHost()) end
 end
 
 function F:HasHost()
@@ -153,7 +154,7 @@ function F:HasAction(name) return self.actions[name] ~= nil end
 
 function F:Run(name, ...)
     local fn = self.actions[name]
-    if fn then addon:SafeCall(fn, ...) end
+    if fn then core:SafeCall(fn, ...) end
 end
 
 -- ---------------------------------------------------------------------------
@@ -164,14 +165,14 @@ F.MACRO = MACRO
 
 function F:PickupMacro()
     if InCombatLockdown() then
-        addon:Print("Macros can't be picked up in combat.")
+        core:Print("Macros can't be picked up in combat.")
         return
     end
     local index = GetMacroIndexByName(MACRO)
     if not index or index == 0 then
         local ok, made = pcall(CreateMacro, MACRO, MACRO_ICON, MACRO_BODY)
         if not ok or not made or made == 0 then
-            addon:Print("There's no room for the " .. MACRO .. " macro: delete one of your account macros, then try again.")
+            core:Print("There's no room for the " .. MACRO .. " macro: delete one of your account macros, then try again.")
             return
         end
         index = made
@@ -179,7 +180,7 @@ function F:PickupMacro()
     PickupMacro(index)
 end
 
-addon:RegisterCommand("fish", function() F:Toggle() end, "Go Fishing: start or stop fishing (the " .. MACRO .. " macro)")
+core:RegisterCommand("fish", function() F:Toggle() end, "Go Fishing: start or stop fishing (the " .. MACRO .. " macro)")
 
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("PLAYER_LOGIN")

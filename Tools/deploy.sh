@@ -49,6 +49,14 @@ for old in "$ADDONS"/XpieUI-Forever "$ADDONS"/XpieUI-Forever_*; do
     rm -rf "$old"
     echo "Removed old $(basename "$old")"
 done
+# A module the repo no longer has (renamed or merged, e.g. XpieUI_FishingLog
+# into XpieUI_Fishing): remove it, or its old copy loads too.
+for old in "$ADDONS"/XpieUI_*; do
+    [ -d "$old" ] || continue
+    [ -d "$ROOT/$(basename "$old")" ] && continue
+    rm -rf "$old"
+    echo "Removed $(basename "$old") (no longer in the repo)"
+done
 
 deployed=0
 for src in "$ROOT"/XpieUI "$ROOT"/XpieUI_*; do

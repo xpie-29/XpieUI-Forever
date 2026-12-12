@@ -1,14 +1,18 @@
 ## Interface: 16001
-## Title: XpieUI: Forever Fishing
-## Notes: Forever Fishing in the native WoW Forever style. Needs ForeverFishing.
+## Title: XpieUI: Fishing
+## Notes: One fishing system from Forever Fishing and The Fishing Log, in the game's own style, started and stopped by the Go Fishing macro. Works with either addon alone or both.
 ## Author: Xpie
 ## Version: 0.13.0
 ## Dependencies: XpieUI
-## OptionalDeps: ForeverFishing
-# ForeverFishing loads first (OptionalDeps and alphabetical): its addon table
-# exists when this module's files run; its windows are built later, at login.
+## OptionalDeps: ForeverFishing, TheFishingLog
+# Both load first (OptionalDeps and alphabetical): their addon tables exist
+# when this module's files run; their windows are built later, at login.
 ## IconTexture: Interface\Icons\Trade_Fishing
 ## Category-enUS: User Interface
 ## Group: XpieUI
 
-Fishing.lua
+# The Go Fishing hub, then one file per fishing addon (each its own plugin
+# and settings page, running only when its addon is loaded).
+GoFishing.lua
+ForeverFishing.lua
+FishingLog.lua

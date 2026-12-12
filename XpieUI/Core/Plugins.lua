@@ -207,24 +207,30 @@ end
 -- changes what loads next time, so this remembers what the player picked.
 local wanted = {}
 
--- { name, title, notes, plugin } for each installed module, in AddOns-list order.
+-- { name, title, notes, plugin, plugins } for each installed module, in
+-- AddOns-list order. A module can hold more than one plugin (XpieUI_Fishing:
+-- one per fishing addon): plugins lists them all, plugin is the first, and
+-- the title and notes are the module's own (its toc's).
 function addon:GetModules()
     local modules = {}
     for i = 1, C_AddOns.GetNumAddOns() do
         local name, title, notes = C_AddOns.GetAddOnInfo(i)
         if name and name:sub(1, #self.MODULE_PREFIX) == self.MODULE_PREFIX then
-            local plugin
+            local plugins = {}
             for _, p in ipairs(self.plugins) do
-                if p.module == name then plugin = p break end
+                if p.module == name then plugins[#plugins + 1] = p end
             end
-            title = plugin and plugin.title or (title or name):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+            local plugin = plugins[1]
+            local single = #plugins == 1
+            title = single and plugin.title or (title or name):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
                 :gsub("^XpieUI:%s*", "")
             modules[#modules + 1] = {
                 name = name,
                 title = title,
-                notes = plugin and plugin.description or notes,
+                notes = single and plugin.description or notes,
                 icon = C_AddOns.GetAddOnMetadata(name, "IconTexture"),
                 plugin = plugin,
+                plugins = plugins,
             }
         end
     end
@@ -239,7 +245,12 @@ end
 
 -- Loaded and acting this session.
 local function ModuleRunning(module)
-    return C_AddOns.IsAddOnLoaded(module.name) and (not module.plugin or module.plugin.active) or false
+    if not C_AddOns.IsAddOnLoaded(module.name) then return false end
+    if not module.plugins or #module.plugins == 0 then return true end
+    for _, plugin in ipairs(module.plugins) do
+        if plugin.active then return true end
+    end
+    return false
 end
 
 -- Saved now, applied on /reload. No StaticPopup: an addon-defined popup
@@ -297,6 +308,15 @@ function addon:GetModuleStatus(module)
     local enabled, running = self:IsModuleEnabled(module.name), ModuleRunning(module)
     if running and not enabled then return "|cffffd200Off after /reload|r" end
     if not running and enabled then return "|cffffd200On after /reload|r" end
+    local plugins = module.plugins or {}
+    if #plugins > 1 then
+        -- One part per plugin: "Forever Fishing: Active · The Fishing Log: ..."
+        local parts = {}
+        for _, plugin in ipairs(plugins) do
+            parts[#parts + 1] = plugin.title .. ": " .. self:GetPluginStatus(plugin)
+        end
+        return table.concat(parts, "  ·  ")
+    end
     if module.plugin then return self:GetPluginStatus(module.plugin) end
     return "|cff808080Off in the AddOns list|r"
 end

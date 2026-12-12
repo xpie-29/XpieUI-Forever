@@ -1,4 +1,4 @@
--- Fishing.lua  (XpieUI_Fishing module)
+-- ForeverFishing.lua  (XpieUI_Fishing module)
 -- Forever Fishing in the native WoW Forever style. Style "xpieui" (default):
 --   * Size: every Forever Fishing window (bar, icons, Settings, Journal)
 --     scaled together, by scaling the parent they all hang from; Forever
@@ -41,7 +41,7 @@
 -- (to each other) and re-scripted out of combat (the shell's ApplyAll waits),
 -- and never anchored to one of our frames (that would make ours protected).
 
-local addonName = ...
+local addonName, ns = ...
 local core = XpieUI
 
 local TARGET = "ForeverFishing"
@@ -1165,16 +1165,16 @@ local function HookTools(ff)
 end
 
 -- ---------------------------------------------------------------------------
--- Go Fishing (Core/Fishing.lua): fishing mode is the shell's one switch, the
+-- Go Fishing (GoFishing.lua): fishing mode is one switch, the
 -- Go Fishing macro. Forever Fishing is the part that casts. Its minimap
 -- button only opens its settings and it no longer opens itself when a pole
--- goes on, so nothing else turns fishing on. When another module's window
+-- goes on, so nothing else turns fishing on. When The Fishing Log's window
 -- shows the fishing rows (a host), Forever Fishing's own window is faded out
 -- (never hidden: its bar being shown IS fishing mode) and its rows are
--- published to the shell instead: gold per hour, the casting note, the
+-- published to the hub instead: gold per hour, the casting note, the
 -- Fishing Key and the cast timer.
 -- ---------------------------------------------------------------------------
-local fishing = core.Fishing
+local fishing = ns.Fishing
 local barHooked = false
 local windowHidden = false
 local savedMouse = {}           -- [frame] = mouse enabled before we turned it off

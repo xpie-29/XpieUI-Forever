@@ -1,5 +1,5 @@
--- FishingLog.lua  (XpieUI_FishingLog module)
--- The Fishing Log as part of XpieUI's one fishing system (Core/Fishing.lua).
+-- FishingLog.lua  (XpieUI_Fishing module)
+-- The Fishing Log as part of XpieUI's one fishing system (GoFishing.lua).
 -- Made to run beside Forever Fishing's module, and complete without it.
 --
 --   * Go Fishing: The Fishing Log's board is a part of the one switch (the
@@ -28,9 +28,9 @@
 --   TheFishingLog_OnAddonCompartmentClick
 -- The board is only laid out out of combat (B:Update returns in combat).
 
-local addonName = ...
+local addonName, ns = ...
 local core = XpieUI
-local fishing = core.Fishing
+local fishing = ns.Fishing
 
 local TARGET = "TheFishingLog"
 local OWNER = "XpieUI"
