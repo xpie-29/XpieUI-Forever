@@ -131,6 +131,13 @@ end
 -- Panel frames (a pool, reused by list position)
 -- ---------------------------------------------------------------------------
 local frames = {}
+local settingsPage     -- the Panels page (BuildArtPanelsPage)
+
+-- A Name typed but not yet saved belongs to the panel it was typed for: save
+-- it (its focus-lost handler) before the selection changes.
+local function SaveTyping()
+    if settingsPage then settingsPage:ReleaseTextFocus() end
+end
 local unlocked = false
 local warned = {}
 
@@ -164,6 +171,7 @@ local function AnchorTopLeft(holder)
 end
 
 local function SelectIndex(index)
+    SaveTyping()
     DB().selected = index
     addon:ApplyArtPanels()
     addon:RefreshSettings()
@@ -378,6 +386,7 @@ local function UniqueName()
 end
 
 function addon:NewArtPanel()
+    SaveTyping()
     local panel = CopyTable(NEW_PANEL)
     panel.name = UniqueName()
     local list = List()
@@ -391,6 +400,7 @@ end
 
 function addon:DeleteSelectedArtPanel()
     local db = DB()
+    SaveTyping()
     local index = db.selected
     if not (index and db.list[index]) then return end
     table.remove(db.list, index)
@@ -410,6 +420,7 @@ end, "Unlock or lock the art panels for dragging")
 -- ---------------------------------------------------------------------------
 function addon:BuildArtPanelsPage()
     local page = addon:NewSettingsPage({ get = function() end, set = function() end })
+    settingsPage = page
     page:Title("Panels", "Art panels you place yourself, made from Blizzard's own frame art.")
 
     local function Sel() return addon:GetSelectedArtPanel() end
