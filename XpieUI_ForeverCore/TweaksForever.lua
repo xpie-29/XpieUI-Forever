@@ -27,6 +27,7 @@ local TARGET = "TweaksForever"
 local DOCK_GAP = 6                       -- Tweaks Forever's gap under the timer
 local SEGMENT_ATLAS = "ui-swingtimerbar-background"
 local BORDER_ATLAS = "ui-swingtimerbar-frame"
+local FILL_ATLAS = "UI-HUD-CoolDownManager-Bar"   -- a lit segment's fill
 local LABEL_HEIGHT = 20                  -- Tweaks Forever's band label row
 
 -- The ForeverCore page's Tweaks Forever tab (ForeverCore.lua).
@@ -47,6 +48,8 @@ local part = ns:AddPart({
         fixArt      = true,     -- segment frame art in three pieces (end caps unsquished)
         capWidth    = 8,        -- end cap width, in the art's pixels
         segHeight   = 0,        -- segment height; 0: Tweaks Forever's (15, 17 with icons)
+        alwaysShow  = true,     -- keep the strip up with no attackable target
+        noTarget    = "text",   -- then the band label: "text" (No Target) or "hide"
     },
 })
 
@@ -206,17 +209,24 @@ local function LayoutPieces(tex, p)
     -- caps are a pixel narrower.
     local cap = math.max(1, (DB().capWidth or 8) - (p.background and 1 or 0))
     local cut = math.min(0.45, cap / info.width)
+    -- Drawn at the swing timer's own stretch: the game draws the 213-wide
+    -- art at the timer's width (283 for Ranged), so its caps are that much
+    -- wider than the art; ours match them.
+    local stretch = 1
+    local timer = dock and dock.rel ~= UIParent and dock.rel
+    if timer and timer.GetWidth and (timer:GetWidth() or 0) > 0 then stretch = timer:GetWidth() / info.width end
+    local capUI = cap * stretch
     Cut(p.left, info, 0, cut)
     Cut(p.mid, info, cut, 1 - cut)
     Cut(p.right, info, 1 - cut, 1)
     p.left:ClearAllPoints()
     p.left:SetPoint("TOPLEFT", tex, "TOPLEFT")
     p.left:SetPoint("BOTTOMLEFT", tex, "BOTTOMLEFT")
-    p.left:SetWidth(cap)
+    p.left:SetWidth(capUI)
     p.right:ClearAllPoints()
     p.right:SetPoint("TOPRIGHT", tex, "TOPRIGHT")
     p.right:SetPoint("BOTTOMRIGHT", tex, "BOTTOMRIGHT")
-    p.right:SetWidth(cap)
+    p.right:SetWidth(capUI)
     p.mid:ClearAllPoints()
     p.mid:SetPoint("TOPLEFT", p.left, "TOPRIGHT")
     p.mid:SetPoint("BOTTOMRIGHT", p.right, "BOTTOMLEFT")
@@ -267,6 +277,53 @@ local function ApplyAllParts()
     FixArt()
 end
 
+-- ---------------------------------------------------------------------------
+-- Always shown: with no attackable target Tweaks Forever hides the strip
+-- (and stops its ticker). Kept up instead, idle: no segment lit, names in
+-- its unlit grey, and the band label saying "No Target" or hidden. Its next
+-- update with a target lights a band and names it again as usual.
+-- ---------------------------------------------------------------------------
+local UNLIT = { 0.5, 0.5, 0.5 }          -- Tweaks Forever's unlit name colour
+
+local function Idle()
+    if not strip then return end
+    applying = true
+    strip:Show()
+    applying = false
+    for _, region in ipairs({ strip:GetRegions() }) do
+        local kind = region:GetObjectType()
+        if kind == "Texture" and region.GetAtlas and region:GetAtlas() == FILL_ATLAS then
+            region:Hide()
+        elseif kind == "FontString" and region ~= label then
+            region:SetTextColor(UNLIT[1], UNLIT[2], UNLIT[3])
+        end
+    end
+    if label then
+        if DB().noTarget == "text" then
+            label:SetText("No Target")
+            label:SetTextColor(UNLIT[1], UNLIT[2], UNLIT[3])
+            label:Show()
+        else
+            label:Hide()
+        end
+    end
+end
+
+local function HasTarget()
+    return UnitExists("target") and UnitCanAttack("player", "target") and true or false
+end
+
+local function ApplyVisibility()
+    if not strip then return end
+    if DB().alwaysShow then
+        if not HasTarget() then Idle() end
+    elseif strip:IsShown() and not HasTarget() then
+        applying = true
+        strip:Hide()
+        applying = false
+    end
+end
+
 local function Adopt(frame, bandLabel)
     strip, label = frame, bandLabel
     -- Tweaks Forever's current anchor, before ours replaces it.
@@ -279,6 +336,11 @@ local function Adopt(frame, bandLabel)
         if applying then return end
         dock = { point = p, rel = r, relPoint = rp, x = px, y = py }
         Place()
+        FixArt()            -- the caps follow the new timer's stretch
+    end)
+    hooksecurefunc(strip, "Hide", function()
+        if applying or not DB().alwaysShow then return end
+        Idle()
     end)
     hooksecurefunc(strip, "SetWidth", function()
         if applying or (DB().stripWidth or 0) <= 0 then return end
@@ -300,6 +362,7 @@ local function Adopt(frame, bandLabel)
         FixArt()
     end)
     ApplyAllParts()
+    ApplyVisibility()
 end
 
 local finder = CreateFrame("Frame")
@@ -323,7 +386,10 @@ function part:OnLogin()
 end
 
 function part:Apply()
-    if strip then ApplyAllParts() end
+    if strip then
+        ApplyAllParts()
+        ApplyVisibility()
+    end
 end
 
 function part:BuildTab(page)
@@ -338,6 +404,13 @@ function part:BuildTab(page)
         description = "0: the swing timer's width, as Tweaks Forever sizes it. Otherwise this width, centred under the timer." })
     page:Slider({ key = "stripScale", label = "Scale", icon = "INV_Misc_Spyglass_02", min = 50, max = 200, step = 1, format = "%d%%",
         description = "On top of the swing timer's own scale, which the strip follows." })
+    page:Checkbox({ key = "alwaysShow", label = "Always Show", icon = "Ability_Hunter_EagleEye",
+        description = "Keeps the strip up without an attackable target: no segment lit. (It first appears with your first attackable target after logging in, when Tweaks Forever builds it.)" })
+    page:Dropdown({ key = "noTarget", label = "Without a Target", icon = "Ability_Hunter_SniperShot",
+        description = "What the band label shows while the strip is up with no attackable target.",
+        values = function()
+            return { { key = "text", label = "Say \"No Target\"" }, { key = "hide", label = "Hide the Label" } }
+        end })
 
     page:Header("Segments")
     page:Note("For no icons and equal segments, turn off Tweaks Forever's own Show icons option (Interface > Bars and alerts > Range strip): its icon tile is taken out of a segment's bar, so segments with icons come out shorter.")
@@ -367,7 +440,7 @@ function part:BuildTab(page)
         local db = ns.plugin.db
         for key, value in pairs({ stripX = 0, stripY = 0, stripWidth = 0, stripScale = 100,
             labelPos = "below", labelX = 0, labelY = 0, labelSize = 12, nameSize = 10,
-            fixArt = true, capWidth = 8, segHeight = 0 }) do
+            fixArt = true, capWidth = 8, segHeight = 0, alwaysShow = true, noTarget = "text" }) do
             db[key] = value
         end
         core:SettingsChanged()
