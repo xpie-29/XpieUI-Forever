@@ -450,6 +450,17 @@ function addon:BuildArtPanelsPage()
 
     local halfW = math.floor((UIParent:GetWidth() or 4000) / 2 + 0.5)
     local halfH = math.floor((UIParent:GetHeight() or 2000) / 2 + 0.5)
+    -- Live ranges (the screen size at login can be before the UI scale is
+    -- applied): the centre can go half the panel past each screen edge, so a
+    -- panel can sit flush with, or hang off, the bottom like the bars do.
+    local function ScreenHalf(horizontal)
+        return ((horizontal and UIParent:GetWidth() or UIParent:GetHeight()) or 0) / 2
+    end
+    local function PanelSize(key) local p = Sel(); return (p and p[key]) or NEW_PANEL[key] end
+    local function XRange() local r = ScreenHalf(true) + PanelSize("width") / 2; return -r, r end
+    local function YRange() local r = ScreenHalf(false) + PanelSize("height") / 2; return -r, r end
+    local function WRange() return 8, math.max(16, ScreenHalf(true) * 2) end
+    local function HRange() return 8, math.max(16, ScreenHalf(false) * 2) end
 
     page:Header("Panels")
     page:Dropdown({
@@ -540,25 +551,25 @@ function addon:BuildArtPanelsPage()
     page:Header("Position and Size")
     local getX, setX = Field("x", true)
     page:Slider({
-        label = "X", icon = "Ability_Rogue_Sprint", min = -halfW, max = halfW, step = 1, format = "%d",
+        label = "X", icon = "Ability_Rogue_Sprint", min = -halfW, max = halfW, range = XRange, step = 1, format = "%d",
         description = "Left or right of the screen's centre, to the panel's centre. The arrows step 1.",
         get = getX, set = setX,
     })
     local getY, setY = Field("y", true)
     page:Slider({
-        label = "Y", icon = "Spell_Magic_FeatherFall", min = -halfH, max = halfH, step = 1, format = "%d",
+        label = "Y", icon = "Spell_Magic_FeatherFall", min = -halfH, max = halfH, range = YRange, step = 1, format = "%d",
         description = "Above or below the screen's centre, to the panel's centre. The arrows step 1.",
         get = getY, set = setY,
     })
     local getW, setW = Field("width", true)
     page:Slider({
-        label = "Width", icon = "Trade_Engineering", min = 8, max = halfW * 2, step = 1, format = "%d",
+        label = "Width", icon = "Trade_Engineering", min = 8, max = halfW * 2, range = WRange, step = 1, format = "%d",
         description = "The arrows step 1. You can also drag the mover's corner grip while unlocked.",
         get = getW, set = setW,
     })
     local getH, setH = Field("height", true)
     page:Slider({
-        label = "Height", icon = "Spell_Nature_Earthquake", min = 8, max = halfH * 2, step = 1, format = "%d",
+        label = "Height", icon = "Spell_Nature_Earthquake", min = 8, max = halfH * 2, range = HRange, step = 1, format = "%d",
         description = "The arrows step 1. You can also drag the mover's corner grip while unlocked.",
         get = getH, set = setH,
     })

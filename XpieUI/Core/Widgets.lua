@@ -8,7 +8,8 @@
 --   page:Tab("Look")                         -- optional; one tab = no tab row
 --   page:Header("Step List")                 -- a section: gold heading + bronze rule
 --   page:Checkbox({ key, label, icon, description, note })
---   page:Slider({ key, label, icon, description, min, max, step, format })
+--   page:Slider({ key, label, icon, description, min, max, step, format, range })
+--                                            -- range: optional function() return min, max end, read on each refresh
 --   page:Dropdown({ key, label, icon, description, values = function() return { { key, label }, ... } end })
 --   page:TextInput({ key, label, icon, description, maxLetters })
 --   page:ColorChoice({ key, label, icon, description, swatches })
@@ -270,6 +271,17 @@ function PageMixin:Slider(cfg)
         slider:OnStepperClicked(button ~= "PADDLEFT")
     end, true)
     self.refreshers[#self.refreshers + 1] = function()
+        -- cfg.range (optional): returns min, max, read on each refresh, for a
+        -- range that depends on something live (the screen's size).
+        if cfg.range then
+            local lo, hi = cfg.range()
+            lo, hi = math.floor(lo), math.ceil(hi)
+            if lo and hi and hi > lo and (lo ~= cfg.min or hi ~= cfg.max) then
+                cfg.min, cfg.max = lo, hi
+                steps = math.max(1, math.floor((hi - lo) / cfg.step + 0.5))
+                slider:Init(page:GetValue(cfg) or lo, lo, hi, steps, formatters)
+            end
+        end
         slider:SetValue(page:GetValue(cfg) or cfg.min)
     end
     return slider
