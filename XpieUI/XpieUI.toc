@@ -1,4 +1,4 @@
-## Interface: 16001
+## Interface: 16001, 120107, 11509, 20506, 50504
 ## Title: XpieUI
 ## Notes: Settings shell for the XpieUI modules, which make popular addons match the game's own UI. Turn each module on or off in the AddOns list.
 ## Author: Xpie
@@ -8,11 +8,11 @@
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
 ## Category-enUS: User Interface
 ## Group: XpieUI
-# One toc per game version. This base file is WoW Forever's (16001): Forever
-# has no toc suffix of its own, so it loads this one. Retail, Classic Era,
-# TBC Anniversary and Mists Classic load XpieUI_Mainline/_Vanilla/_TBC/_Mists.toc.
-# Keep their file lists the same as this one unless a version needs its own;
-# deploy.sh warns when they differ.
+# One toc for every game version: Forever 16001, Retail 120107, Classic Era
+# 11509, TBC Anniversary 20506, Mists Classic 50504. No per-version tocs
+# (XpieUI_Vanilla.toc etc.): Forever picks one of those up and calls the addon
+# incompatible. If a version ever needs its own file list, its toc must list
+# 16001 too.
 
 Core\Core.lua
 Core\XpieuiTweaks.lua

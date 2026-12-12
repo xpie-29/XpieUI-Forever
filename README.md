@@ -4,7 +4,7 @@ An addon family for every version of WoW: a settings shell plus modules that mak
 
 ## Game versions
 
-The shell has one toc per game version: `XpieUI.toc` is WoW Forever's (16001; Forever has no toc suffix of its own), and `XpieUI_Mainline.toc` (Retail 120107), `XpieUI_Vanilla.toc` (Classic Era 11509), `XpieUI_TBC.toc` (TBC Anniversary 20506) and `XpieUI_Mists.toc` (Mists Classic 50504) load the same files. Code checks `XpieUI.GAME` / `IS_RETAIL` / `IS_FOREVER` / `IS_CLASSIC` (Core.lua); `/xui status` shows which game it found. So far only Forever is tested, and the modules have only a Forever toc until each is checked on another version.
+The shell's one toc, `XpieUI.toc`, lists every game version on its Interface line: Forever 16001, Retail 120107, Classic Era 11509, TBC Anniversary 20506, Mists Classic 50504. No per-version tocs (`XpieUI_Vanilla.toc` etc.): WoW Forever picks one up and marks the addon incompatible. Code checks `XpieUI.GAME` / `IS_RETAIL` / `IS_FOREVER` / `IS_CLASSIC` (Core.lua); `/xui status` shows which game it found. So far only Forever is tested, and the modules have only a Forever toc until each is checked on another version.
 
 Upgrading from 0.12 (`XpieUI-Forever` folders): the folders are now `XpieUI` and `XpieUI_<Name>`, and settings are saved as `XpieUIDB`, so 0.13 starts with default settings. Delete the old `XpieUI-Forever*` folders (Tools/deploy.sh does) and restart WoW.
 
