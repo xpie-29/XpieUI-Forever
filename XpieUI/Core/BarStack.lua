@@ -567,8 +567,12 @@ local function FindLabelText(timer)
         if obj == time or obj:GetObjectType() ~= "FontString" then return end
         for key, value in pairs(owner) do
             if value == obj and type(key) == "string" and not keyed then
+                -- TypeLabel on Forever; its timers also hold an empty "Label"
                 local k = key:lower()
-                if k:find("label", 1, true) or k:find("name", 1, true) then keyed = obj end
+                local text = obj:GetText()
+                if k == "typelabel" or ((k:find("label", 1, true) or k:find("name", 1, true)) and text and text ~= "") then
+                    keyed = obj
+                end
             end
         end
         local text = obj:GetText()
