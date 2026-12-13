@@ -96,7 +96,8 @@ end
 local ATLAS_BG = "UI-HUD-MicroMenu-ButtonBG-Up"
 local ATLAS_BG_PUSHED = "UI-HUD-MicroMenu-ButtonBG-Down"
 local MICRO_W, MICRO_H = 32, 40         -- Blizzard's micro button
-local ICON_FRAC = 0.66                  -- the icon's width, of the button's
+local MICRO_OVERLAP = 5                 -- the micro menu's -5 padding
+local ICON_W, ICON_H = 0.78, 0.76       -- a micro button's icon, of its background (measured)
 local HOVER_ALPHA = 0.35
 
 local mini = {}      -- [button] = { bg, pushed, glow, saved = {...} }
@@ -114,7 +115,7 @@ end
 
 local function Hidden(region) return region and { region, region:GetAlpha() } end
 
-local function MiniOn(button)
+local function MiniOn(button, pitch, vertical)
     local m = mini[button]
     if not m then
         m = {}
@@ -143,7 +144,7 @@ local function MiniOn(button)
         for _, region in ipairs({ normal, pushedTex, button.SlotArt, button.SlotBackground }) do
             if region then m.saved.fades[#m.saved.fades + 1] = Hidden(region) end
         end
-        if icon then m.saved.icon = Points(icon) end
+        if icon then m.saved.icon = Points(icon); m.saved.texCoord = { icon:GetTexCoord() } end
         if button.cooldown then m.saved.cooldown = Points(button.cooldown) end
         local hl = button.GetHighlightTexture and button:GetHighlightTexture()
         if hl then m.saved.highlight = { hl, Points(hl) } end
@@ -153,20 +154,42 @@ local function MiniOn(button)
 
     for _, f in ipairs(m.saved.fades) do f[1]:SetAlpha(0) end
 
-    -- the micro button background at the button's width, its own shape
-    local w = button:GetWidth()
-    local h = w * MICRO_H / MICRO_W
+    -- the micro button background, its own shape (32x40), sized so
+    -- neighbours overlap as the micro menu packs them (-5 on 32): its
+    -- width from the buttons' spacing (Edit Mode's size and padding), not
+    -- the button's own width
+    local w, h
+    if pitch and pitch > 0 then
+        if vertical then
+            h = pitch * MICRO_H / (MICRO_H - MICRO_OVERLAP)
+            w = h * MICRO_W / MICRO_H
+        else
+            w = pitch * MICRO_W / (MICRO_W - MICRO_OVERLAP)
+            h = w * MICRO_H / MICRO_W
+        end
+    else
+        w = button:GetWidth()
+        h = w * MICRO_H / MICRO_W
+    end
     for _, t in ipairs({ m.bg, m.pushed, m.glow }) do t:SetSize(w, h) end
     m.bg:Show()
     m.pushed:Hide()
     m.glow:Hide()
 
-    -- the icon inside it, and what's drawn over the icon kept on it
+    -- the icon filling the background's inside as the micro menu's do: the
+    -- micro shape (taller than wide), the square icon cut to it, without
+    -- the action button's rounded mask
     if icon then
-        local size = w * ICON_FRAC
+        local iw, ih = w * ICON_W, h * ICON_H
         icon:ClearAllPoints()
         icon:SetPoint("CENTER")
-        icon:SetSize(size, size)
+        icon:SetSize(iw, ih)
+        local cut = (1 - iw / ih) / 2
+        if cut > 0 then icon:SetTexCoord(cut, 1 - cut, 0, 1) else icon:SetTexCoord(0, 1, -cut, 1 + cut) end
+        if button.IconMask and icon.RemoveMaskTexture and not m.unmasked then
+            icon:RemoveMaskTexture(button.IconMask)
+            m.unmasked = true
+        end
         if button.cooldown then button.cooldown:ClearAllPoints(); button.cooldown:SetAllPoints(icon) end
         if m.saved.highlight then m.saved.highlight[1]:ClearAllPoints(); m.saved.highlight[1]:SetAllPoints(icon) end
         if m.saved.checked then m.saved.checked[1]:ClearAllPoints(); m.saved.checked[1]:SetAllPoints(icon) end
@@ -183,6 +206,11 @@ local function MiniOff(button)
     for _, f in ipairs(s.fades) do f[1]:SetAlpha(f[2]) end
     local icon = button.icon or button.Icon
     if icon and s.icon then PutPoints(icon, s.icon) end
+    if icon and s.texCoord then icon:SetTexCoord(unpack(s.texCoord)) end
+    if icon and m.unmasked and button.IconMask and icon.AddMaskTexture then
+        icon:AddMaskTexture(button.IconMask)
+        m.unmasked = nil
+    end
     if button.cooldown and s.cooldown then PutPoints(button.cooldown, s.cooldown) end
     if s.highlight then PutPoints(s.highlight[1], s.highlight[2]) end
     if s.checked then PutPoints(s.checked[1], s.checked[2]) end
@@ -193,10 +221,55 @@ end
 -- only (XpieuiTweaks.lua's ApplyTweaks, which calls this, never runs in it).
 function addon:ApplyMiniBar(bar, on)
     local buttons = type(bar.actionButtons) == "table" and bar.actionButtons or {}
+    -- the spacing between neighbours (Edit Mode's size and padding)
+    local pitch, vertical
+    if on then
+        local ax, ay, bx, by
+        for _, button in ipairs(buttons) do
+            if button:IsShown() then
+                local x, y = button:GetCenter()
+                if x then
+                    if not ax then ax, ay = x, y else bx, by = x, y; break end
+                end
+            end
+        end
+        if bx then
+            local dx, dy = math.abs(bx - ax), math.abs(by - ay)
+            vertical = dy > dx
+            pitch = vertical and dy or dx
+        end
+    end
     for _, button in ipairs(buttons) do
-        if on then addon:SafeCall(MiniOn, button) else addon:SafeCall(MiniOff, button) end
+        if on then addon:SafeCall(MiniOn, button, pitch, vertical) else addon:SafeCall(MiniOff, button) end
     end
 end
+
+-- What the micro menu's own frames draw (for the bar background behind
+-- them): /xui microart lists each texture's atlas or file and size.
+addon:RegisterCommand("microart", function()
+    local seen = 0
+    local function Dump(frame, depth, label)
+        if not frame or depth > 3 then return end
+        addon:Print(("%s%s %s %dx%d"):format(string.rep("  ", depth), label or (frame:GetName() or "frame"),
+            frame:GetObjectType(), frame:GetWidth() or 0, frame:GetHeight() or 0))
+        for _, region in ipairs({ frame:GetRegions() }) do
+            if region:GetObjectType() == "Texture" and seen < 40 then
+                seen = seen + 1
+                local key
+                for k, v in pairs(frame) do if v == region then key = k end end
+                addon:Print(("%s  tex %s: %s %dx%d %s a%.2f"):format(string.rep("  ", depth), tostring(key or "-"),
+                    tostring(region:GetAtlas() or region:GetTexture() or "?"), region:GetWidth() or 0, region:GetHeight() or 0,
+                    region:IsShown() and "shown" or "hidden", region:GetAlpha() or 0))
+            end
+        end
+        for _, child in ipairs({ frame:GetChildren() }) do
+            local name = child:GetName() or ""
+            if not name:find("MicroButton") then Dump(child, depth + 1) end
+        end
+    end
+    Dump(_G.MicroMenuContainer, 0, "MicroMenuContainer")
+    if _G.MicroMenu and _G.MicroMenu:GetParent() ~= _G.MicroMenuContainer then Dump(_G.MicroMenu, 0, "MicroMenu") end
+end, "List the micro menu's background art (testing)")
 
 -- ---------------------------------------------------------------------------
 -- Settings: the Action Bars tab
