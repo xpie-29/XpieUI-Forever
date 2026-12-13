@@ -45,7 +45,9 @@ local plugin = core:RegisterPlugin("questie", {
         headerY        = 0,          -- the header bar up (+) or down from the background's top
         bodyTop        = 6,          -- the background's top, up (+) from under Questie's header row
         padBottom      = 4,          -- the background below the last line
-        buttonGrow     = 4,          -- focus and +/- buttons this much bigger than Questie's
+        buttonGrow     = 4,          -- the icons this much bigger than Questie's
+        iconGap        = 2,          -- the first icon left of the quest title
+        iconSpacing    = 2,          -- between the icons
     },
 })
 ns.plugin = plugin
@@ -155,45 +157,77 @@ local function Gear(icon)
     icon:SetSize(GEAR_SIZE, GEAR_SIZE)
 end
 
--- Quest focus and +/- buttons: Questie sizes them to the quest font (+3),
--- small next to the text. Each time Questie sizes or anchors one (TOPRIGHT
--- on its line), it's made `buttonGrow` px bigger, grown evenly round its
--- centre so the rows stay lined up.
-local growing = false
+-- The icons in front of a quest title: +/- (expand), the Spoken / VoiceOver
+-- play button and quest focus. Questie gives each a fixed slot, so a hidden
+-- one leaves a hole. Here they're laid out from the title leftwards, in that
+-- order, skipping hidden ones: the first shown sits next to the title. A
+-- quest item button (Questie's secure button, which can't be moved in
+-- combat) keeps its place; the icons start left of it.
+-- Each is `buttonGrow` px bigger than Questie draws it, centred on the
+-- title's first line. Re-done whenever Questie anchors, sizes, shows or hides
+-- one.
+local ICONS = { "expandQuest", "playButton", "questFocus" }
+local placing = false
 
-local function Grow(button)
-    if growing or not button.xpieBase then return end
-    local extra = DB().buttonGrow or 0
-    local size = button.xpieBase + extra
-    local p = button.xpiePoint
-    growing = true
-    button:SetSize(size, size)
-    if p then
-        button:ClearAllPoints()
-        button:SetPoint(p[1], p[2], p[3], (p[4] or 0) + extra / 2, (p[5] or 0) + extra / 2)
+local function ItemButtonLeft(line)
+    for _, child in ipairs({ line:GetChildren() }) do
+        if child:IsShown() and child.GetAttribute then
+            local ok, kind = pcall(child.GetAttribute, child, "type")
+            if ok and kind == "item" then return child:GetLeft() end
+        end
     end
-    growing = false
 end
 
-local function WatchButton(button)
-    if not button or button.xpieGrow then return end
-    button.xpieGrow = true
-    button.xpieBase = button:GetHeight()
-    local p, rel, rp, x, y = button:GetPoint(1)
-    if p then button.xpiePoint = { p, rel, rp, x, y } end
-    hooksecurefunc(button, "SetPoint", function(self, p2, rel2, rp2, x2, y2)
-        if growing then return end
-        self.xpiePoint = { p2, rel2, rp2, x2, y2 }
-        Grow(self)
-    end)
-    local function Sized(self, size)
-        if growing then return end
-        if type(size) == "number" then self.xpieBase = size end
-        Grow(self)
+local function PlaceIcons(line)
+    if placing or not (line and line.label) or line.mode ~= "quest" then return end
+    local db = DB()
+    local extra = db.buttonGrow or 0
+    local fs = Questie.db.profile.trackerFontSizeQuest or 12
+    local y = 1 - (fs + 3) / 2            -- Questie's row centre, from the title's top
+    local x = -(db.iconGap or 2)          -- from the title's left edge
+    local itemLeft, labelLeft = ItemButtonLeft(line), line.label:GetLeft()
+    if itemLeft and labelLeft then x = math.min(x, itemLeft - labelLeft - (db.iconSpacing or 2)) end
+    placing = true
+    for _, key in ipairs(ICONS) do
+        local button = line[key]
+        if button then
+            if not button.xpieBase then button.xpieBase = button:GetHeight() end
+            if button:IsShown() then
+                local size = button.xpieBase + extra
+                button:SetSize(size, size)
+                button:ClearAllPoints()
+                button:SetPoint("CENTER", line.label, "TOPLEFT", x - size / 2, y)
+                x = x - size - (db.iconSpacing or 2)
+            end
+        end
     end
-    hooksecurefunc(button, "SetWidth", Sized)
-    hooksecurefunc(button, "SetHeight", Sized)
-    hooksecurefunc(button, "SetSize", Sized)
+    placing = false
+end
+
+local watched = {}
+local function WatchLine(line)
+    if watched[line] then return end
+    watched[line] = true
+    local function Again() if not placing then PlaceIcons(line) end end
+    for _, key in ipairs(ICONS) do
+        local button = line[key]
+        if button then
+            button.xpieBase = button:GetHeight()
+            local function Sized(self, size)
+                if placing then return end
+                if type(size) == "number" then self.xpieBase = size end
+                PlaceIcons(line)
+            end
+            hooksecurefunc(button, "SetWidth", Sized)
+            hooksecurefunc(button, "SetHeight", Sized)
+            hooksecurefunc(button, "SetSize", Sized)
+            hooksecurefunc(button, "SetPoint", Again)
+            hooksecurefunc(button, "Show", Again)
+            hooksecurefunc(button, "Hide", Again)
+            hooksecurefunc(button, "SetShown", Again)
+        end
+    end
+    hooksecurefunc(line.label, "SetPoint", Again)
 end
 
 local function SizeButtons()
@@ -201,12 +235,8 @@ local function SizeButtons()
     while true do
         local line = _G["linePool" .. i]
         if not line then break end
-        for _, button in ipairs({ line.questFocus, line.expandQuest }) do
-            if button then
-                WatchButton(button)
-                Grow(button)
-            end
-        end
+        WatchLine(line)
+        PlaceIcons(line)
         i = i + 1
     end
 end
@@ -406,7 +436,11 @@ function plugin:BuildSettings(page)
     page:Slider({ key = "padBottom", label = "Background Bottom", icon = "Spell_Magic_FeatherFall", min = 0, max = 30, step = 1, format = "%d",
         description = "How far the background reaches below the last line." })
     page:Slider({ key = "buttonGrow", label = "Bigger Buttons", icon = "INV_Misc_Spyglass_02", min = 0, max = 12, step = 1, format = "+%d px",
-        description = "Makes the quest focus and +/- buttons this much bigger than Questie draws them (it sizes them to the quest font). 0: Questie's size." })
+        description = "Makes the icons in front of the quest titles (+/-, play, quest focus) this much bigger than Questie draws them (it sizes them to the quest font). 0: Questie's size." })
+    page:Slider({ key = "iconGap", label = "Icon X Offset", icon = "Ability_Rogue_Sprint", min = -10, max = 30, step = 1, format = "%d",
+        description = "How far left of the quest title the first icon sits. The icons are laid out from the title leftwards (+/-, play, quest focus), skipping any that are off, so the first shown is always next to the title. The arrows step 1." })
+    page:Slider({ key = "iconSpacing", label = "Icon Spacing", icon = "Trade_Engineering", min = 0, max = 12, step = 1, format = "%d",
+        description = "The space between the icons. The arrows step 1." })
     page:Slider({ key = "bodyTop", label = "Background Top", icon = "Spell_Nature_Earthquake", min = -20, max = 40, step = 1, format = "%d",
         description = "Moves the background's top edge (and the header bar on it) up or down; it starts just above the first line. The arrows step 1." })
 end
