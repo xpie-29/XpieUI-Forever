@@ -491,7 +491,7 @@ local function ApplyBarArt()
         if bar then
             local cfg = addon:ActionBarConfig(name)
             addon:SafeCall(LayoutBarArt, bar, cfg.art and not cfg.mini, cfg.artOpacity)
-            addon:ApplyMiniBar(bar, cfg.mini)
+            addon:ApplyMiniBar(bar, cfg.mini, cfg.art, cfg.artOpacity)
         end
     end
 end

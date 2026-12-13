@@ -217,9 +217,79 @@ local function MiniOff(button)
     m.saved = nil
 end
 
+-- The micro menu's own panel behind a mini bar: its border (bar 1's frame
+-- art) and dark background, at the micro menu's own offsets round its
+-- buttons, scaled from its 40-high buttons to ours. Read off MicroMenu
+-- (BorderArt, BackgroundArt) so it matches whatever the game draws there.
+local PANEL_PARTS = { "BackgroundArt", "BorderArt" }
+local PANEL_FALLBACK = {            -- MicroMenu 302x40 (measured): border 318x55, background 345x51
+    BorderArt     = { atlas = "UI-HUD-ActionBar-Frame", l = -8, r = 8, t = 7.5, b = -7.5 },
+    BackgroundArt = { atlas = "UI-HUD-ActionBar-IconFrame-Background", l = -21.5, r = 21.5, t = 5.5, b = -5.5 },
+}
+local panels = {}                   -- [bar] = { frame, BorderArt = tex, BackgroundArt = tex }
+
+local function MicroPart(key)
+    local menu = _G.MicroMenu
+    local art = menu and menu[key]
+    local fb = PANEL_FALLBACK[key]
+    if not (art and art.GetAtlas) then return fb end
+    local ml, mr, mt, mb = menu:GetLeft(), menu:GetRight(), menu:GetTop(), menu:GetBottom()
+    local al, ar, at, ab = art:GetLeft(), art:GetRight(), art:GetTop(), art:GetBottom()
+    local layer, sub = art:GetDrawLayer()
+    local part = { atlas = art:GetAtlas() or fb.atlas, layer = layer, sub = sub }
+    if ml and al then
+        part.l, part.r, part.t, part.b = al - ml, ar - mr, at - mt, ab - mb
+    else
+        part.l, part.r, part.t, part.b = fb.l, fb.r, fb.t, fb.b
+    end
+    return part
+end
+
+local function MiniPanel(bar, shown, opacity)
+    local p = panels[bar]
+    if not shown then
+        if p then p.frame:Hide() end
+        return
+    end
+    local first, last
+    for _, button in ipairs(bar.actionButtons) do
+        local m = mini[button]
+        if m and m.on and button:IsShown() then
+            first = first or m
+            last = m
+        end
+    end
+    if not first then
+        if p then p.frame:Hide() end
+        return
+    end
+    if not p then
+        p = { frame = CreateFrame("Frame", nil, bar) }
+        p.frame:EnableMouse(false)
+        panels[bar] = p
+    end
+    p.frame:SetFrameLevel(math.max(0, bar:GetFrameLevel()))
+    p.frame:SetAllPoints(bar)
+    local k = first.bg:GetHeight() / MICRO_H          -- the micro menu's units to ours
+    for i, key in ipairs(PANEL_PARTS) do
+        local part = MicroPart(key)
+        local tex = p[key]
+        if not tex then
+            tex = p.frame:CreateTexture(nil, part.layer or "BACKGROUND", nil, part.sub or (i - 8))
+            p[key] = tex
+        end
+        tex:SetAtlas(part.atlas)
+        tex:ClearAllPoints()
+        tex:SetPoint("TOPLEFT", first.bg, "TOPLEFT", part.l * k, part.t * k)
+        tex:SetPoint("BOTTOMRIGHT", last.bg, "BOTTOMRIGHT", part.r * k, part.b * k)
+    end
+    p.frame:SetAlpha((opacity or 100) / 100)
+    p.frame:Show()
+end
+
 -- One bar's buttons in the mini look, or back to the game's. Out of combat
 -- only (XpieuiTweaks.lua's ApplyTweaks, which calls this, never runs in it).
-function addon:ApplyMiniBar(bar, on)
+function addon:ApplyMiniBar(bar, on, panel, opacity)
     local buttons = type(bar.actionButtons) == "table" and bar.actionButtons or {}
     -- the spacing between neighbours (Edit Mode's size and padding)
     local pitch, vertical
@@ -242,6 +312,7 @@ function addon:ApplyMiniBar(bar, on)
     for _, button in ipairs(buttons) do
         if on then addon:SafeCall(MiniOn, button, pitch, vertical) else addon:SafeCall(MiniOff, button) end
     end
+    addon:SafeCall(MiniPanel, bar, on and panel, opacity)
 end
 
 -- What the micro menu's own frames draw (for the bar background behind
@@ -288,15 +359,15 @@ function addon:BuildActionBarsTab(page)
                 get = function() return GetBarShown(entry) end,
                 set = function(value) SetBarShown(entry, value); C_Timer.After(0.1, Changed) end })
             page:Checkbox({ label = "Bar Art", icon = "INV_Misc_Gear_02",
-                description = "Action bar 1's frame (not its gryphons) behind this bar: the border, a divider between buttons and bar 1's button slots. Horizontal bars only. Off with the Mini Menu Look.",
+                description = "The bar's background art. Normal look: action bar 1's frame (not its gryphons), with a divider between buttons and bar 1's button slots (horizontal bars only). Mini Menu Look: the micro menu's own panel (its dark background and bronze border) behind the row.",
                 get = function() return Cfg().art end,
                 set = function(value) Cfg().art = value and true or false; Changed() end })
             page:Slider({ label = "Bar Art Opacity", icon = "Spell_Shadow_Twilight", min = 0, max = 100, step = 1, format = "%d%%",
-                description = "How solid the bar art's border and dividers are.",
+                description = "How solid the background art is.",
                 get = function() return Cfg().artOpacity end,
                 set = function(value) Cfg().artOpacity = value; Changed() end })
             page:Checkbox({ label = "Mini Menu Look", icon = "INV_Misc_Bag_08",
-                description = "Each button drawn like the micro menu's buttons (bottom right): the micro button background, the icon inside it, no action button frame. Use Edit Mode's padding to pack them like the menu.",
+                description = "Each button drawn like the micro menu's buttons (bottom right): the micro button background, the icon inside it, no action button frame, packed like the menu whatever Edit Mode's padding. Bar Art puts the micro menu's panel behind them. Turn off Edit Mode's Always Show Buttons to hide empty slots, as the menu has none.",
                 get = function() return Cfg().mini end,
                 set = function(value) Cfg().mini = value and true or false; Changed() end })
         end
