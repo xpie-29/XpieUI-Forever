@@ -121,6 +121,19 @@ local function NoMouse(f)
     for _, child in ipairs({ f:GetChildren() }) do NoMouse(child) end
 end
 
+-- One of the looks above (ART_PANEL_LOOKS keys) as a body filling `parent`,
+-- for modules that put this art behind another addon's frame. nil when this
+-- game hasn't got the look's art.
+function addon:CreateArtBody(look, parent)
+    local builder = BUILDERS[look]
+    if not builder then return nil end
+    local ok, body = pcall(builder, parent)
+    if not (ok and body) then return nil end
+    body:SetAllPoints()
+    NoMouse(body)
+    return body
+end
+
 -- Children keep their place above the body when the level changes.
 local function SetLevelDeep(f, level)
     f:SetFrameLevel(level)

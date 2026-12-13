@@ -19,6 +19,7 @@ Upgrading from 0.12 (`XpieUI-Forever` folders): the folders are now `XpieUI` and
 | Quest Windows (`XpieUI_Quest`) | Blizzard's quest, gossip and book windows (not compatible with quest-window replacements such as DialogueUI or Immersion: you choose one at login, and picking the other addon turns this module off) | Deliveries 1–6 done: module choice, shared window position, font size, hide UI while talking, keyboard controls, speaker camera, Spoken integration (controls on the windows, highlighted words, a small box for a line that outlasts its window) ([plan](docs/quest-plan.md)) |
 | Fishing (`XpieUI_Fishing`) | ForeverFishing and TheFishingLog, either or both: one module, one settings page each (`ForeverFishing.lua`, `FishingLog.lua`) and the Go Fishing hub (`GoFishing.lua`, the "Go Fishing" macro and `/xui fish`) | Go Fishing works; The Fishing Log's board shows Forever Fishing's rows; restyling the board is next |
 | ForeverCore (`XpieUI_ForeverCore`) | cjber's addons built on ForeverCore: one ForeverCore settings page, a tab and a file per addon (`ForeverCore.lua` builds the page). Tweaks Forever (`TweaksForever.lua`, first tab): its range strip's offset under the swing timer, width, scale, segment height and unsquashed segment art (end cap width), and the band label above/below/hidden with its own offset and font size, plus the segment names' size, always shown with "No Target" when idle; its quest XP on the XP bar kept under the bar's border and dividers, in a bright colour of your choice. `/xui rangestrip` and `/xui questxp` check them | Range strip and quest XP done (confirmed in game) |
+| Questie (`XpieUI_Questie`) | Questie's quest tracker: the quest tracker's gold header bar with your own text (clicking it still folds the tracker), a background of your choice (Tooltip, Dialog, Quest Tracker, Window, Action Bar or none) in place of Questie's, starting just left of the quest titles so the focus, +/- and quest item buttons sit outside it. `/xui questie` checks it | First pass, untested in game |
 
 A module only runs when the addon it styles is loaded. Settings live in the shell's `XpieUIDB`, so a module keeps its settings while it's turned off.
 
@@ -33,7 +34,7 @@ The **Panels** page of `/xui` makes free-standing art panels from Blizzard's own
 The General page of `/xui` has two more tabs for the game's own HUD:
 
 - **Tweaks** (`Core/XpieuiTweaks.lua`): action bar 1's frame on the other horizontal bars; the folding bag bar (no bar art, an arrow folds it to backpack and keyring, follows Edit Mode's Direction, and sits in front of action bar 1's gryphons); the addon button drawer (`Core/AddonBar.lua`).
-- **Bar Stack** (`Core/BarStack.lua`), one column, top to bottom: our own **cast bar** (always shown on a solid black background, the game's cast bar art while casting, name and time inside the bar; Blizzard's cast bar faded out), then the **XP bar** (Edit Mode's Status Bar 2) and the **reputation bar** (Status Bar 1). Each bar has its size in pixels, then its own X/Y from the screen's centre (never anchored to another bar), then its text: always shown, X/Y offset, font size, colour and opacity. One Stack Layer setting for all three.
+- **Bar Stack** (`Core/BarStack.lua`), one column, top to bottom: our own **cast bar** (always shown on a solid black background, the game's cast bar art while casting, name and time inside the bar; Blizzard's cast bar faded out), then the **XP bar** (Edit Mode's Status Bar 2) and the **reputation bar** (Status Bar 1). Each bar has its size in pixels, then its own X/Y from the screen's centre (never anchored to another bar), then its text: always shown, X/Y offset, font size, colour and opacity. One Stack Layer setting for all three. Then the game's **swing timers** (Forever): their width (Tweaks Forever's range strip follows it), and their time and label texts' X/Y offset and font size.
 
 ## Develop and test
 
@@ -60,3 +61,5 @@ The General page of `/xui` has two more tabs for the game's own HUD:
 | `/xui fishinglog` | Check the Fishing module can see The Fishing Log and that its casting stood down (testing) |
 | `/xui rangestrip` | Check the ForeverCore module can see Tweaks Forever's range strip, with the art's sizes (testing) |
 | `/xui questxp` | Check Tweaks Forever's quest XP overlay and the status bars' layers (testing) |
+| `/xui swing` | List the swing timers' sizes and texts (testing) |
+| `/xui questie` | Check the Questie module can see Questie's tracker (testing) |

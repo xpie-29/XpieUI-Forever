@@ -1,0 +1,298 @@
+-- Questie.lua  (XpieUI_Questie module)
+-- Questie's quest tracker in the native look:
+--   * a background of your choice (Tooltip, Dialog, Quest Tracker, Window,
+--     Action Bar or none) instead of Questie's silver-edged backdrop;
+--   * the quest tracker's gold header bar with your own text, in place of
+--     "Questie Tracker: 16/40" (clicking it still folds the tracker);
+--   * the background starting just left of the quest titles, so the focus,
+--     +/- and quest item buttons sit outside it, to its left, and the titles,
+--     zone names and header text share one left edge.
+--
+-- Questie's lines and buttons are never moved (its lines sit in a scroll
+-- frame, which would clip anything moved left of it, and quest item buttons
+-- can't move in combat): our background is drawn behind them, inset. Only
+-- font strings (zone names, the header text) and Questie's header buttons
+-- are touched.
+--
+-- Questie internals used (checked against v12.20.0, Modules/Tracker):
+--   Questie_BaseFrame (TrackerBaseFrame.baseFrame), its backdrop colours
+--   reset by TrackerBaseFrame:Update; TrackerHeaderFrame.headerFrame with
+--   .questieIcon (options button) and .trackedQuests (fold button, its
+--   label on the header frame); lines "linePool<n>" (mode "zone" | "quest"
+--   | ...) at 10px in (TrackerLine.lua lineMarginLeft), quest titles at
+--   TrackerLayout.GetMargins().quest within the line.
+
+local addonName, ns = ...
+local core = XpieUI
+
+local HEADER_ATLAS = "ui-questtracker-primary-objective-header"
+local TRACKER_WIDTH = 260      -- the native tracker's width (its header art overhangs it)
+local LINE_MARGIN = 10         -- Questie's lines, in from its frame's left
+local GAP = 2                  -- between the "?" button and the header bar
+
+local plugin = core:RegisterPlugin("questie", {
+    module      = addonName,
+    title       = "Questie",
+    addon       = "Questie",
+    description = "Questie's quest tracker in the native look: the quest tracker header with your own text, the background of your choice, its buttons outside the background.",
+    defaults    = {
+        header         = true,       -- the quest tracker's header bar
+        title          = "Quests",   -- its text
+        look           = "tooltip",  -- an ART_PANEL_LOOKS key, or "none"
+        opacity        = 80,         -- %
+        buttonsOutside = true,       -- background starts at the quest titles
+        inset          = 8,          -- the text in from the background's left edge
+    },
+})
+ns.plugin = plugin
+
+local function DB() return plugin.db end
+
+local Q = {}                  -- Questie's modules, once found
+local base, qHeader           -- Questie_BaseFrame, its header frame
+local holder, header, title   -- ours
+local bodies = {}             -- [look] = body (false: not in this game)
+local setting = false         -- inside our own backdrop / anchor changes
+
+local function Running() return core:IsPluginRunning(plugin) and base ~= nil end
+
+-- ---------------------------------------------------------------------------
+-- Our frames
+-- ---------------------------------------------------------------------------
+local function MakeFrames()
+    -- Under Questie's frame (MEDIUM) on its own layer, so the art never
+    -- covers its text; a child of it, so it fades and hides with it.
+    holder = CreateFrame("Frame", nil, base)
+    holder:SetFrameStrata("LOW")
+    holder:SetFrameLevel(1)
+    holder:EnableMouse(false)
+
+    -- Like ObjectiveTrackerContainerHeaderTemplate: the gold art at its own
+    -- size, overhanging a 260-wide tracker's ends; the middle stretched here.
+    header = CreateFrame("Frame", nil, holder)
+    header:SetHeight(32)
+    header:SetFrameLevel(holder:GetFrameLevel() + 20)
+    header:EnableMouse(false)
+    local art = header:CreateTexture(nil, "BACKGROUND")
+    art:SetAtlas(HEADER_ATLAS, false)
+    local info = C_Texture.GetAtlasInfo(HEADER_ATLAS)
+    local overhang = info and info.width and math.max(0, (info.width - TRACKER_WIDTH) / 2) or 0
+    art:SetPoint("LEFT", -overhang, 0)
+    art:SetPoint("RIGHT", overhang, 0)
+    art:SetHeight(info and info.height or 32)
+    header.art = art
+
+    title = header:CreateFontString(nil, "ARTWORK")
+    title:SetFontObject(_G.ObjectiveTrackerHeaderFont or GameFontNormalMed2 or GameFontNormal)
+    title:SetJustifyH("LEFT")
+    title:SetWordWrap(false)
+end
+
+local function Body(look)
+    if bodies[look] == nil then
+        bodies[look] = core.CreateArtBody and core:CreateArtBody(look, holder) or false
+        if bodies[look] then bodies[look]:SetFrameLevel(holder:GetFrameLevel() + 1) end
+    end
+    return bodies[look] or nil
+end
+
+-- ---------------------------------------------------------------------------
+-- Layout
+-- ---------------------------------------------------------------------------
+-- Where the quest titles start, from Questie's frame's left edge.
+local function TitleX()
+    local ok, margins = pcall(Q.TrackerLayout.GetMargins)
+    return LINE_MARGIN + (ok and margins and margins.quest or 0)
+end
+
+local function QuestMargin()
+    local ok, margins = pcall(Q.TrackerLayout.GetMargins)
+    return ok and margins and margins.quest or 0
+end
+
+-- Zone names ("Elwynn Forest", "Hunter") on the quest titles' edge.
+local function PlaceZoneNames(shift)
+    local i = 1
+    while true do
+        local line = _G["linePool" .. i]
+        if not line then break end
+        if line.mode == "zone" and line.label then
+            line.label:SetPoint("TOPLEFT", line, "TOPLEFT", shift, 0)
+        end
+        i = i + 1
+    end
+end
+
+local function Expanded()
+    return Questie and Questie.db and Questie.db.char and Questie.db.char.isTrackerExpanded
+end
+
+local function Refresh()
+    if not Running() then return end
+    local db = DB()
+    if not holder then MakeFrames() end
+
+    local outside = db.buttonsOutside
+    local inset = db.inset or 8
+    local left = outside and math.max(0, TitleX() - inset) or 0
+
+    holder:ClearAllPoints()
+    holder:SetPoint("TOPLEFT", base, "TOPLEFT", left, 0)
+    holder:SetPoint("BOTTOMRIGHT", base, "BOTTOMRIGHT", 0, 0)
+    holder:Show()
+
+    -- Body: the chosen look, only while the tracker is open (Questie's own
+    -- backdrop shows then too).
+    local look = db.look or "tooltip"
+    local body = look ~= "none" and Body(look) or nil
+    for key, b in pairs(bodies) do
+        if b then b:SetShown(b == body and Expanded() and true or false) end
+    end
+    if body then body:SetAlpha((db.opacity or 80) / 100) end
+
+    -- Header bar over Questie's header row (top, or bottom when folded or
+    -- moved there), the background's width.
+    local headerShown = db.header and qHeader and qHeader:IsShown()
+    header:SetShown(headerShown and true or false)
+    if headerShown then
+        local _, qy = qHeader:GetCenter()
+        local top = base:GetTop()
+        local dy = (qy and top) and (qy - top) or -20
+        header:ClearAllPoints()
+        header:SetPoint("LEFT", base, "TOPLEFT", left, dy)
+        header:SetPoint("RIGHT", base, "TOPRIGHT", 0, dy)
+        title:ClearAllPoints()
+        title:SetPoint("LEFT", header, "LEFT", inset, 0)
+        title:SetPoint("RIGHT", header, "RIGHT", -8, 0)
+        title:SetText(db.title or "")
+
+        -- Questie's text hidden; its buttons kept: the fold button over our
+        -- bar, the "?" (options) just left of it, outside with the others.
+        local tq = qHeader.trackedQuests
+        if tq and tq.label then tq.label:SetAlpha(0) end
+        setting = true
+        if tq then
+            tq:ClearAllPoints()
+            tq:SetAllPoints(header)
+        end
+        local icon = qHeader.questieIcon
+        if icon and outside then
+            icon:ClearAllPoints()
+            icon:SetPoint("RIGHT", header, "LEFT", -GAP, 0)
+        end
+        setting = false
+    elseif qHeader and qHeader.trackedQuests and qHeader.trackedQuests.label then
+        qHeader.trackedQuests.label:SetAlpha(1)
+    end
+
+    PlaceZoneNames(outside and QuestMargin() or 0)
+end
+
+-- Questie redraws in bursts: once now (no flicker) and once after it's done.
+local pending = false
+local function RefreshSoon()
+    core:SafeCall(Refresh)
+    if pending then return end
+    pending = true
+    C_Timer.After(0, function()
+        pending = false
+        core:SafeCall(Refresh)
+    end)
+end
+
+-- Questie's own backdrop: kept clear while ours is drawn.
+local function ClearBackdrop(frame)
+    if setting or not Running() then return end
+    setting = true
+    frame:SetBackdropColor(0, 0, 0, 0)
+    frame:SetBackdropBorderColor(0, 0, 0, 0)
+    setting = false
+end
+
+-- ---------------------------------------------------------------------------
+-- Finding Questie's tracker (built after login, or later when turned on)
+-- ---------------------------------------------------------------------------
+local hooked = false
+local function TryHook()
+    if hooked then return true end
+    if not (QuestieLoader and _G.Questie_BaseFrame) then return false end
+    local ok = pcall(function()
+        Q.TrackerLayout = QuestieLoader:ImportModule("TrackerLayout")
+        Q.TrackerHeaderFrame = QuestieLoader:ImportModule("TrackerHeaderFrame")
+        Q.QuestieTracker = QuestieLoader:ImportModule("QuestieTracker")
+    end)
+    if not (ok and Q.TrackerLayout and Q.TrackerLayout.GetMargins and Q.TrackerHeaderFrame) then return false end
+    base = _G.Questie_BaseFrame
+    qHeader = Q.TrackerHeaderFrame.headerFrame or _G.Questie_HeaderFrame
+    hooked = true
+
+    hooksecurefunc(base, "SetBackdropColor", ClearBackdrop)
+    hooksecurefunc(base, "SetBackdropBorderColor", ClearBackdrop)
+    base:HookScript("OnSizeChanged", RefreshSoon)
+    base:HookScript("OnShow", RefreshSoon)
+    hooksecurefunc(Q.TrackerHeaderFrame, "Update", RefreshSoon)
+    if Q.QuestieTracker then
+        for _, method in ipairs({ "Update", "UpdateFormatting" }) do
+            if type(Q.QuestieTracker[method]) == "function" then hooksecurefunc(Q.QuestieTracker, method, RefreshSoon) end
+        end
+    end
+    ClearBackdrop(base)
+    RefreshSoon()
+    return true
+end
+
+function plugin:OnLogin()
+    if TryHook() then return end
+    local tries = 0
+    local ticker
+    ticker = C_Timer.NewTicker(1, function()
+        tries = tries + 1
+        if TryHook() or tries >= 60 then ticker:Cancel() end
+    end)
+end
+
+function plugin:Apply()
+    if not hooked then return end
+    ClearBackdrop(base)
+    RefreshSoon()
+end
+
+-- ---------------------------------------------------------------------------
+-- Settings
+-- ---------------------------------------------------------------------------
+local function Looks()
+    local list = {}
+    for _, look in ipairs(core.ART_PANEL_LOOKS or {}) do list[#list + 1] = look end
+    list[#list + 1] = { key = "none", label = "None" }
+    return list
+end
+
+function plugin:BuildSettings(page)
+    page:Header("Header")
+    page:Checkbox({ key = "header", label = "Quest Tracker Header", icon = "INV_Misc_Book_08",
+        description = "The quest tracker's gold header bar in place of Questie's \"Questie Tracker\" line. Clicking it still folds and unfolds the tracker." })
+    page:TextInput({ key = "title", label = "Header Text", icon = "INV_Misc_Note_01", maxLetters = 40,
+        description = "What the header says. Press Enter to keep it." })
+
+    page:Header("Background")
+    page:Dropdown({ key = "look", label = "Background", icon = "INV_Fabric_Silk_02",
+        description = "What's drawn behind the tracker, in place of Questie's own background.",
+        values = Looks })
+    page:Slider({ key = "opacity", label = "Background Opacity", icon = "Spell_Shadow_Twilight", min = 0, max = 100, step = 1, format = "%d%%",
+        description = "How solid the background is." })
+    page:Checkbox({ key = "buttonsOutside", label = "Buttons Outside The Background", icon = "Ability_Rogue_Sprint",
+        description = "The background starts just left of the quest titles: the focus, +/- and quest item buttons sit outside it, to its left, and the titles, zone names and header text line up. Off: the background covers the whole tracker, as Questie's does." })
+    page:Slider({ key = "inset", label = "Text Inset", icon = "Trade_Engineering", min = 0, max = 30, step = 1, format = "%d",
+        description = "How far the text sits in from the background's left edge." })
+end
+
+core:RegisterCommand("questie", function()
+    if not hooked then TryHook() end
+    if not base then
+        core:Print("Questie: tracker not found (is Questie's tracker on?).")
+        return
+    end
+    core:Print(("Questie: tracker %s, %dx%d, strata %s level %d; titles at %d, header %s."):format(
+        base:IsShown() and "shown" or "hidden", base:GetWidth() or 0, base:GetHeight() or 0,
+        base:GetFrameStrata(), base:GetFrameLevel(), TitleX(), qHeader and (qHeader:IsShown() and "shown" or "hidden") or "missing"))
+end, "Check the Questie module can see Questie's tracker (testing)")
