@@ -545,3 +545,34 @@ core:RegisterCommand("rangestrip", function()
         end
     end
 end, "Check the Forever Addons module can see Tweaks Forever's range strip (testing)")
+
+core:RegisterCommand("questxp", function()
+    core:SafeCall(ApplyQuestOverlay)
+    if not questOverlay then
+        core:Print("Quest XP overlay: not found (Tweaks Forever's Quest XP on the experience bar option on?)")
+        return
+    end
+    local o = questOverlay
+    local p, rel, rp, x, y = o:GetPoint(1)
+    core:Print(("Quest XP overlay: %s, strata %s level %d, %dx%d, alpha %.2f, point %s %s %s %.0f %.0f"):format(
+        o:IsShown() and "shown" or "hidden", o:GetFrameStrata(), o:GetFrameLevel(), o:GetWidth() or 0, o:GetHeight() or 0,
+        o:GetEffectiveAlpha() or 0, tostring(p), rel and (rel:GetName() or tostring(rel)) or "nil", tostring(rp), x or 0, y or 0))
+    for label, t in pairs({ ready = questReady, log = questLog }) do
+        local r, g, b, a = t:GetVertexColor()
+        core:Print(("  %s: %s, %dx%d, layer %s, colour %.2f %.2f %.2f %.2f"):format(label, t:IsShown() and "shown" or "hidden",
+            t:GetWidth() or 0, t:GetHeight() or 0, (t:GetDrawLayer()), r or 0, g or 0, b or 0, a or 0))
+    end
+    for _, name in ipairs({ "MainStatusTrackingBarContainer", "SecondaryStatusTrackingBarContainer" }) do
+        local c = _G[name]
+        if c then
+            core:Print(("  %s: strata %s level %d, %s"):format(name, c:GetFrameStrata(), c:GetFrameLevel(),
+                c:IsShown() and "shown" or "hidden"))
+            for _, child in ipairs({ c:GetChildren() }) do
+                if child.StatusBar and child:IsShown() then
+                    core:Print(("    bar strata %s level %d, StatusBar level %d"):format(child:GetFrameStrata(),
+                        child:GetFrameLevel(), child.StatusBar:GetFrameLevel()))
+                end
+            end
+        end
+    end
+end, "Check Tweaks Forever's quest XP overlay on the XP bar (testing)")
