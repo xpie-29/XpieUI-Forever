@@ -322,6 +322,11 @@ local function Refresh()
     holder:SetPoint("TOPLEFT", base, "TOPLEFT", left, top)
     holder:SetPoint("BOTTOMRIGHT", base, "BOTTOMRIGHT", 0, -(db.padBottom or 4))
     holder:Show()
+    -- Its open width, for the header bar while folded (kept over a reload).
+    if Expanded() then
+        local w = (base:GetWidth() or 0) - left
+        if w > 40 then db.openWidth = math.floor(w + 0.5) end
+    end
 
     -- Body: the chosen look, only while the tracker is open (Questie's own
     -- backdrop shows then too).
@@ -349,8 +354,17 @@ local function Refresh()
             -- the header font + 5 high), so only the list goes away.
             local hfs = Questie.db.profile.trackerFontSizeHeader or 12
             local y = -10 - (hfs + 5) + (db.bodyTop or 4) + (db.headerY or 0)
-            header:SetPoint("BOTTOMLEFT", base, "TOPLEFT", left - reach, y)
-            header:SetPoint("BOTTOMRIGHT", base, "TOPRIGHT", reach, y)
+            -- Questie shrinks its frame to its header text when folded: the
+            -- bar keeps the open width, from the side the tracker is
+            -- anchored by (that edge doesn't move).
+            local width = (db.openWidth or 200) + 2 * reach
+            local loc = Questie.db.profile.TrackerLocation
+            header:SetWidth(width)
+            if type(loc) == "table" and type(loc[1]) == "string" and loc[1]:find("RIGHT") then
+                header:SetPoint("BOTTOMRIGHT", base, "TOPRIGHT", reach, y)
+            else
+                header:SetPoint("BOTTOMLEFT", base, "TOPLEFT", left - reach, y)
+            end
         end
         -- The gear at the bar's left end, the title after it and the
         -- minimise button at its right end, as on the Zygor module's bar.
