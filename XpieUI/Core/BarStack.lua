@@ -44,6 +44,10 @@ addon.defaults.barStack = {
     castFont     = CopyTable(FONT_DEFAULT),
     bar1Font     = CopyTable(FONT_DEFAULT),
     bar2Font     = CopyTable(FONT_DEFAULT),
+    swingWidth   = 0,        -- swing timers' width; 0: the game's
+    swingTimeX   = 0,        -- their time text, nudged from the game's place
+    swingTimeY   = 0,
+    swingTimeSize = 0,       -- its font size; 0: the game's
 }
 
 local CONTAINERS = { "MainStatusTrackingBarContainer", "SecondaryStatusTrackingBarContainer" }
@@ -482,6 +486,124 @@ local function ApplyStrata()
 end
 
 -- ---------------------------------------------------------------------------
+-- Swing timers (WoW Forever's own: SwingTimerMainHandFrame,
+-- SwingTimerRangedFrame): their width and the time text's place. Tweaks
+-- Forever's range strip docks under them and follows their width.
+-- The frame is widened, and so is anything in it that spans its width but
+-- holds a width of its own instead of both edges. The time text is the
+-- font string holding a number ("0.0"), or keyed "time"; nudged from the
+-- game's anchor, kept while the game re-anchors it.
+-- ---------------------------------------------------------------------------
+local TIMERS = { "SwingTimerMainHandFrame", "SwingTimerRangedFrame" }
+local swingApplying = false
+local swingOrig = {}        -- [frame or region] = the game's width
+local timeTexts = {}        -- [timer] = its time font string
+
+local function SwingParts(timer, fn)
+    local function Walk(frame, depth)
+        for _, region in ipairs({ frame:GetRegions() }) do fn(region, frame) end
+        for _, child in ipairs({ frame:GetChildren() }) do
+            fn(child, frame)
+            if depth < 2 then Walk(child, depth + 1) end
+        end
+    end
+    Walk(timer, 0)
+end
+
+local function FindTimeText(timer)
+    if timeTexts[timer] then return timeTexts[timer] end
+    local found
+    SwingParts(timer, function(obj, owner)
+        if found or obj:GetObjectType() ~= "FontString" then return end
+        for key, value in pairs(owner) do
+            if value == obj and type(key) == "string" and key:lower():find("time", 1, true) then found = obj; return end
+        end
+        local text = obj:GetText()
+        if text and tonumber((text:gsub("s$", ""))) then found = obj end
+    end)
+    timeTexts[timer] = found
+    return found
+end
+
+local function SwingWidth(timer)
+    local db = DB()
+    local want = db.swingWidth or 0
+    if want <= 0 and not timer.xpieSized then return end   -- the game's width, untouched
+    if not swingOrig[timer] then swingOrig[timer] = timer:GetWidth() end
+    local base = swingOrig[timer]
+    if not base or base <= 0 then return end
+    local width = want > 0 and want or base
+    timer.xpieSized = want > 0 or nil
+    swingApplying = true
+    if math.abs(timer:GetWidth() - width) > 0.01 then timer:SetWidth(width) end
+    -- parts holding the full width themselves (not anchored at both edges)
+    SwingParts(timer, function(obj)
+        if obj:GetObjectType() == "FontString" or not obj.GetNumPoints or obj:GetNumPoints() > 1 then return end
+        if not swingOrig[obj] then
+            local w = obj:GetWidth() or 0
+            swingOrig[obj] = (w >= base - 24 and w <= base + 4) and w or false
+        end
+        local w = swingOrig[obj]
+        if w then obj:SetWidth(math.max(1, w + width - base)) end
+    end)
+    swingApplying = false
+    if not timer.xpieSized then         -- put back: forget the widths, the game's may change
+        swingOrig[timer] = nil
+        SwingParts(timer, function(obj) swingOrig[obj] = nil end)
+    end
+end
+
+local function SwingTime(timer)
+    local text = FindTimeText(timer)
+    if not text then return end
+    local db = DB()
+    if not text.xpieSwingHooked then
+        text.xpieSwingHooked = true
+        hooksecurefunc(text, "SetPoint", function(self)
+            if swingApplying then return end
+            self.xpieAnchor = nil          -- the game's new anchor, offset again
+            C_Timer.After(0, function()
+                if not self.xpieAnchor then
+                    swingApplying = true
+                    NudgeText(self, DB().swingTimeX or 0, DB().swingTimeY or 0)
+                    swingApplying = false
+                end
+            end)
+        end)
+    end
+    swingApplying = true
+    NudgeText(text, db.swingTimeX or 0, db.swingTimeY or 0)
+    swingApplying = false
+    local file, size, flags = text:GetFont()
+    if file then
+        if not text.xpieGameSize then text.xpieGameSize = size end
+        local want = (db.swingTimeSize or 0) > 0 and db.swingTimeSize or text.xpieGameSize
+        if want and math.abs((size or 0) - want) > 0.05 then text:SetFont(file, want, flags or "") end
+    end
+end
+
+local swingHooked = {}
+local function ApplySwingTimers()
+    for _, name in ipairs(TIMERS) do
+        local timer = _G[name]
+        if timer then
+            if not swingHooked[timer] then
+                swingHooked[timer] = true
+                local function Again()
+                    if swingApplying then return end
+                    C_Timer.After(0, function() addon:SafeCall(ApplySwingTimers) end)
+                end
+                hooksecurefunc(timer, "SetWidth", Again)
+                hooksecurefunc(timer, "SetSize", Again)
+                timer:HookScript("OnShow", Again)
+            end
+            SwingWidth(timer)
+            SwingTime(timer)
+        end
+    end
+end
+
+-- ---------------------------------------------------------------------------
 function addon:ApplyBarStack()
     local db = DB()
     if not db then return end
@@ -501,6 +623,7 @@ function addon:ApplyBarStack()
     FadeNative()
     ApplyStrata()
     ApplyTexts()
+    addon:SafeCall(ApplySwingTimers)
 end
 
 -- The game sized or swapped its bars: dock and style again (next frame).
@@ -686,6 +809,21 @@ local function StatusBarSection(page, i, title)
     FontControls(page, "bar" .. i .. "Font")
 end
 
+-- Forever's swing timers (Main Hand, Ranged): both take these.
+local function SwingTimerSection(page)
+    page:Header("Swing Timers")
+    page:Note("The game's swing timers (Main Hand and Ranged). Tweaks Forever's range strip docks under them and follows their width. Move them in Edit Mode.")
+    page:Slider(Field("swingWidth", { label = "Width", icon = "Ability_Warrior_Charge", min = 0, max = 2000, step = 1, format = "%d px",
+        range = function() local w = HalfScreen(); return 0, w * 2 end,
+        description = "Both swing timers' width in pixels; the arrows step 1. 0: the game's width." }))
+    page:Slider(Field("swingTimeX", { label = "Time X Offset", icon = "Ability_Rogue_Sprint", min = -400, max = 400, step = 1, format = "%d",
+        description = "Moves the time (\"0.0\") left or right from the game's place. The arrows step 1." }))
+    page:Slider(Field("swingTimeY", { label = "Time Y Offset", icon = "Spell_Magic_FeatherFall", min = -60, max = 60, step = 1, format = "%d",
+        description = "Moves the time up or down from the game's place. The arrows step 1." }))
+    page:Slider(Field("swingTimeSize", { label = "Time Font Size", icon = "INV_Misc_Book_09", min = 0, max = 24, step = 1, format = "%d",
+        description = "The time's size. 0: the game's." }))
+end
+
 local LAYERS = {
     { key = "game", label = "The Game's" },
     { key = "LOW", label = "Low" },
@@ -704,4 +842,27 @@ function addon:BuildBarStackTab(page)
     CastBarSection(page)
     StatusBarSection(page, 2, "XP Bar (Status Bar 2)")
     StatusBarSection(page, 1, "Reputation Bar (Status Bar 1)")
+    if _G.SwingTimerMainHandFrame or _G.SwingTimerRangedFrame then SwingTimerSection(page) end
 end
+
+addon:RegisterCommand("swing", function()
+    for _, name in ipairs(TIMERS) do
+        local timer = _G[name]
+        if not timer then
+            addon:Print(name .. ": not in this game.")
+        else
+            local text = FindTimeText(timer)
+            addon:Print(("%s: %s, %d x %d, time text %s"):format(name, timer:IsShown() and "shown" or "hidden",
+                timer:GetWidth() or 0, timer:GetHeight() or 0, text and ("\"" .. (text:GetText() or "") .. "\"") or "not found"))
+            SwingParts(timer, function(obj, owner)
+                if obj:GetObjectType() == "FontString" then
+                    local key
+                    for k, v in pairs(owner) do if v == obj then key = k end end
+                    local p, rel, rp, x, y = obj:GetPoint(1)
+                    addon:Print(("  font string %s \"%s\": %s %s %s %.0f %.0f"):format(tostring(key or "unkeyed"), obj:GetText() or "",
+                        tostring(p), rel and (rel:GetName() or "parent") or "nil", tostring(rp), x or 0, y or 0))
+                end
+            end)
+        end
+    end
+end, "List the swing timers' sizes and text (testing)")
