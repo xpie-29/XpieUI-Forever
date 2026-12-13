@@ -294,7 +294,8 @@ local function Idle()
     applying = false
     for _, region in ipairs({ strip:GetRegions() }) do
         local kind = region:GetObjectType()
-        if kind == "Texture" and region.GetAtlas and region:GetAtlas() == FILL_ATLAS then
+        local atlas = kind == "Texture" and region.GetAtlas and region:GetAtlas()
+        if type(atlas) == "string" and atlas:lower() == FILL_ATLAS:lower() then
             region:Hide()
         elseif kind == "FontString" and region ~= label then
             region:SetTextColor(UNLIT[1], UNLIT[2], UNLIT[3])
@@ -389,7 +390,8 @@ end
 -- LOW it sits behind the XP bar, so it's kept on the status bars' layer,
 -- just above them, and its two fills' opacity is ours.
 -- ---------------------------------------------------------------------------
-local QXP_READY, QXP_LOG = "UI-HUD-ExperienceBar-Fill-Experience", "UI-HUD-ExperienceBar-Fill-Prediction"
+-- Lower case: the game hands an atlas name back in its own case, not the one it was set with.
+local QXP_READY, QXP_LOG = "ui-hud-experiencebar-fill-experience", "ui-hud-experiencebar-fill-prediction"
 local QXP_GOLD = { 1, 0.82, 0.05 }
 local questOverlay, questReady, questLog
 
@@ -399,6 +401,7 @@ local function FindQuestOverlay()
             local ready, log
             for _, region in ipairs({ child:GetRegions() }) do
                 local atlas = region:GetObjectType() == "Texture" and region.GetAtlas and region:GetAtlas()
+                atlas = type(atlas) == "string" and atlas:lower()
                 if atlas == QXP_READY then ready = region elseif atlas == QXP_LOG then log = region end
             end
             if ready and log then return child, ready, log end
