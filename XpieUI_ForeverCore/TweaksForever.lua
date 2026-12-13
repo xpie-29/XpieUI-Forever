@@ -395,17 +395,25 @@ local QXP_READY, QXP_LOG = "ui-hud-experiencebar-fill-experience", "ui-hud-exper
 local QXP_GOLD = { 1, 0.82, 0.05 }
 local questOverlay, questReady, questLog
 
+-- One frame: its ready and log textures, if it's the overlay.
+local function OverlayParts(child)
+    if child.IsForbidden and child:IsForbidden() then return nil end
+    if child:GetName() or child:GetObjectType() ~= "Frame" then return nil end
+    local ready, log
+    for _, region in ipairs({ child:GetRegions() }) do
+        local atlas = region:GetObjectType() == "Texture" and region.GetAtlas and region:GetAtlas()
+        atlas = type(atlas) == "string" and atlas:lower()
+        if atlas == QXP_READY then ready = region elseif atlas == QXP_LOG then log = region end
+    end
+    if ready and log then return ready, log end
+end
+
+-- Each of UIParent's frames on its own: some are the game's forbidden frames,
+-- which raise an error when addon code touches them.
 local function FindQuestOverlay()
     for _, child in ipairs({ UIParent:GetChildren() }) do
-        if not child:GetName() and child:GetObjectType() == "Frame" then
-            local ready, log
-            for _, region in ipairs({ child:GetRegions() }) do
-                local atlas = region:GetObjectType() == "Texture" and region.GetAtlas and region:GetAtlas()
-                atlas = type(atlas) == "string" and atlas:lower()
-                if atlas == QXP_READY then ready = region elseif atlas == QXP_LOG then log = region end
-            end
-            if ready and log then return child, ready, log end
-        end
+        local ok, ready, log = pcall(OverlayParts, child)
+        if ok and ready then return child, ready, log end
     end
 end
 
@@ -553,6 +561,22 @@ core:RegisterCommand("questxp", function()
     core:SafeCall(ApplyQuestOverlay)
     if not questOverlay then
         core:Print("Quest XP overlay: not found (Tweaks Forever's Quest XP on the experience bar option on?)")
+        -- why: every UIParent frame with experience bar art, and how many couldn't be read
+        local kids, failed, shown = { UIParent:GetChildren() }, 0, 0
+        for _, child in ipairs(kids) do
+            local ok = pcall(function()
+                for _, region in ipairs({ child:GetRegions() }) do
+                    local atlas = region:GetObjectType() == "Texture" and region.GetAtlas and region:GetAtlas()
+                    if type(atlas) == "string" and atlas:lower():find("experiencebar", 1, true) and shown < 8 then
+                        shown = shown + 1
+                        core:Print(("  frame %s (%s, strata %s): atlas %s, %s"):format(child:GetName() or "unnamed",
+                            child:GetObjectType(), child:GetFrameStrata(), atlas, region:IsShown() and "shown" or "hidden"))
+                    end
+                end
+            end)
+            if not ok then failed = failed + 1 end
+        end
+        core:Print(("  %d frames on UIParent, %d couldn't be read, %d experience bar textures listed"):format(#kids, failed, shown))
         return
     end
     local o = questOverlay
