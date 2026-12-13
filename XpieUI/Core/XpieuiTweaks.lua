@@ -37,6 +37,7 @@ addon.defaults.tweaks = {
     barArt = false,           -- action bar 1's frame on every other action bar
     bagBar = false,           -- the bag bar without its art, folding to backpack and keyring
     bagsFolded = true,
+    bagFront = true,          -- the bag bar a layer above action bar 1 (its gryphons)
     addonDrawer = false,      -- the addon button drawer (AddonBar.lua)
     drawerRows = 9,           -- its grid, the chest button at the bottom right cell
     drawerColumns = 2,
@@ -582,11 +583,33 @@ local function MakeArrow()
     return b
 end
 
+-- In front of action bar 1's gryphons: the bag bar and action bar 1 share a
+-- layer, so where they overlap (the bags grown right, into the right
+-- gryphon) the gryphon draws over the bags. The bag bar goes one layer up
+-- (its layer only; the game's own kept to put back).
+local STRATA_UP = { BACKGROUND = "LOW", LOW = "MEDIUM", MEDIUM = "HIGH", HIGH = "DIALOG" }
+local bagStrata
+local function BagFront(on)
+    local bar = BagsBar
+    if not bar then return end
+    if on then
+        local main = _G.MainMenuBar or _G.MainActionBar
+        local under = main and main:GetFrameStrata() or bar:GetFrameStrata()
+        local want = STRATA_UP[under] or "HIGH"
+        if not bagStrata then bagStrata = bar:GetFrameStrata() end
+        if bar:GetFrameStrata() ~= want then bar:SetFrameStrata(want) end
+    elseif bagStrata then
+        bar:SetFrameStrata(bagStrata)
+        bagStrata = nil
+    end
+end
+
 ApplyBags = function()
     local bar, pack, keys = BagsBar, MainMenuBarBackpackButton, KeyRingButton
     local cluster = BagSlotCluster
     if not (bar and pack and cluster) then return end
     local on = BagsOn()
+    BagFront(on and XpieUIDB.tweaks.bagFront)
     if not on then
         if bagArrow then bagArrow:Hide() end
         BagArt(1)

@@ -63,6 +63,12 @@ local function BuildTweaksTab(page)
         get = function() return XpieUIDB.tweaks.bagBar end,
         set = function(value) XpieUIDB.tweaks.bagBar = value and true or false; addon:SettingsChanged() end,
     })
+    page:Checkbox({
+        label = "In Front Of The Gryphons", icon = "Ability_Hunter_EagleEye",
+        description = "The bag bar one layer above action bar 1, so bags that overlap its gryphons (a bag bar grown right, into the right gryphon) show in front of them. Used while Folding Bag Bar is on.",
+        get = function() return XpieUIDB.tweaks.bagFront end,
+        set = function(value) XpieUIDB.tweaks.bagFront = value and true or false; addon:SettingsChanged() end,
+    })
     page:Header("Addon Buttons")
     page:Checkbox({
         label = "Addon Button Drawer", icon = "INV_Box_02",
