@@ -41,9 +41,11 @@ local plugin = core:RegisterPlugin("questie", {
         look           = "tooltip",  -- an ART_PANEL_LOOKS key, or "none"
         opacity        = 80,         -- %
         buttonsOutside = true,       -- background starts at the quest titles
-        inset          = 8,          -- the text in from the background's left edge
+        inset          = 10,         -- the text in from the background's left edge
         headerY        = 0,          -- the header bar up (+) or down from the background's top
-        bodyTop        = 4,          -- the background's top, up (+) from under Questie's header row
+        bodyTop        = 6,          -- the background's top, up (+) from under Questie's header row
+        padBottom      = 4,          -- the background below the last line
+        buttonGrow     = 4,          -- focus and +/- buttons this much bigger than Questie's
     },
 })
 ns.plugin = plugin
@@ -133,7 +135,8 @@ local GEAR = {
     pushed = "common-dropdown-a-button-settings-pressed-shadowless",
     hover  = "common-dropdown-a-button-settings-hover-shadowless",
 }
-local GEAR_SIZE = 27
+local GEAR_SIZE = 27            -- Blizzard's (the Damage Meter's settings button), as on Zygor's bar
+local GEAR_X, GEAR_Y = 4, -2      -- in from the bar's left end; the art sits high in its box
 
 local function Gear(icon)
     if icon.texture then icon.texture:SetAlpha(0) end
@@ -150,6 +153,62 @@ local function Gear(icon)
         icon.xpieGear = art
     end
     icon:SetSize(GEAR_SIZE, GEAR_SIZE)
+end
+
+-- Quest focus and +/- buttons: Questie sizes them to the quest font (+3),
+-- small next to the text. Each time Questie sizes or anchors one (TOPRIGHT
+-- on its line), it's made `buttonGrow` px bigger, grown evenly round its
+-- centre so the rows stay lined up.
+local growing = false
+
+local function Grow(button)
+    if growing or not button.xpieBase then return end
+    local extra = DB().buttonGrow or 0
+    local size = button.xpieBase + extra
+    local p = button.xpiePoint
+    growing = true
+    button:SetSize(size, size)
+    if p then
+        button:ClearAllPoints()
+        button:SetPoint(p[1], p[2], p[3], (p[4] or 0) + extra / 2, (p[5] or 0) + extra / 2)
+    end
+    growing = false
+end
+
+local function WatchButton(button)
+    if not button or button.xpieGrow then return end
+    button.xpieGrow = true
+    button.xpieBase = button:GetHeight()
+    local p, rel, rp, x, y = button:GetPoint(1)
+    if p then button.xpiePoint = { p, rel, rp, x, y } end
+    hooksecurefunc(button, "SetPoint", function(self, p2, rel2, rp2, x2, y2)
+        if growing then return end
+        self.xpiePoint = { p2, rel2, rp2, x2, y2 }
+        Grow(self)
+    end)
+    local function Sized(self, size)
+        if growing then return end
+        if type(size) == "number" then self.xpieBase = size end
+        Grow(self)
+    end
+    hooksecurefunc(button, "SetWidth", Sized)
+    hooksecurefunc(button, "SetHeight", Sized)
+    hooksecurefunc(button, "SetSize", Sized)
+end
+
+local function SizeButtons()
+    local i = 1
+    while true do
+        local line = _G["linePool" .. i]
+        if not line then break end
+        for _, button in ipairs({ line.questFocus, line.expandQuest }) do
+            if button then
+                WatchButton(button)
+                Grow(button)
+            end
+        end
+        i = i + 1
+    end
 end
 
 local function Expanded()
@@ -176,7 +235,7 @@ local function Refresh()
     end
     holder:ClearAllPoints()
     holder:SetPoint("TOPLEFT", base, "TOPLEFT", left, top)
-    holder:SetPoint("BOTTOMRIGHT", base, "BOTTOMRIGHT", 0, 0)
+    holder:SetPoint("BOTTOMRIGHT", base, "BOTTOMRIGHT", 0, -(db.padBottom or 4))
     holder:Show()
 
     -- Body: the chosen look, only while the tracker is open (Questie's own
@@ -189,29 +248,33 @@ local function Refresh()
     if body then body:SetAlpha((db.opacity or 80) / 100) end
 
     -- Header bar: on top of the background (its own piece, like the native
-    -- tracker's header over its list), the background's width; Header Y
-    -- moves it. Folded, it stays on Questie's header row.
+    -- tracker's header over its list), reaching past it on both sides like
+    -- every module's header box (the Zygor module's); Header Y moves it.
+    -- Folded, it stays on Questie's header row.
+    local reach = (core.HEADER_BOX and core.HEADER_BOX.reach) or 6
     header:SetShown(headerShown and true or false)
     if headerShown then
         header:ClearAllPoints()
         if Expanded() then
             local y = db.headerY or 0
-            header:SetPoint("BOTTOMLEFT", holder, "TOPLEFT", 0, y)
-            header:SetPoint("BOTTOMRIGHT", holder, "TOPRIGHT", 0, y)
+            header:SetPoint("BOTTOMLEFT", holder, "TOPLEFT", -reach, y)
+            header:SetPoint("BOTTOMRIGHT", holder, "TOPRIGHT", reach, y)
         else
             local _, qy = qHeader:GetCenter()
             local bt = base:GetTop()
             local dy = (qy and bt) and (qy - bt) or -20
-            header:SetPoint("LEFT", base, "TOPLEFT", left, dy)
-            header:SetPoint("RIGHT", base, "TOPRIGHT", 0, dy)
+            header:SetPoint("LEFT", base, "TOPLEFT", left - reach, dy)
+            header:SetPoint("RIGHT", base, "TOPRIGHT", reach, dy)
         end
+        -- The gear at the bar's left end and the title after it, as on the
+        -- Zygor module's title bar.
         title:ClearAllPoints()
-        title:SetPoint("LEFT", header, "LEFT", inset, 0)
+        title:SetPoint("LEFT", header, "LEFT", GEAR_X + GEAR_SIZE + 5, 0)
         title:SetPoint("RIGHT", header, "RIGHT", -8, 0)
         title:SetText(db.title or "")
 
         -- Questie's text hidden; its buttons kept: the fold button over our
-        -- bar, the "?" (options) just left of it, outside with the others.
+        -- bar, the options button as the gear on it, above the fold button.
         local tq = qHeader.trackedQuests
         if tq and tq.label then tq.label:SetAlpha(0) end
         setting = true
@@ -223,12 +286,8 @@ local function Refresh()
         if icon then
             Gear(icon)
             icon:ClearAllPoints()
-            if outside then
-                icon:SetPoint("RIGHT", header, "LEFT", -GAP, 0)
-            else
-                icon:SetPoint("LEFT", header, "LEFT", 4, 0)
-                title:SetPoint("LEFT", header, "LEFT", inset + GEAR_SIZE + 2, 0)
-            end
+            icon:SetPoint("LEFT", header, "LEFT", GEAR_X, GEAR_Y)
+            if tq then icon:SetFrameLevel(tq:GetFrameLevel() + 2) end
         end
         setting = false
     elseif qHeader and qHeader.trackedQuests and qHeader.trackedQuests.label then
@@ -236,6 +295,7 @@ local function Refresh()
     end
 
     PlaceZoneNames(outside and QuestMargin() or 0)
+    SizeButtons()
 end
 
 -- Questie redraws in bursts: once now (no flicker) and once after it's done.
@@ -292,6 +352,13 @@ local function TryHook()
 end
 
 function plugin:OnLogin()
+    -- The first test build's padding was 2px tight: settings from it get 2 more.
+    local db = DB()
+    if not db.pad2 then
+        db.pad2 = true
+        if db.inset == 8 then db.inset = 10 end
+        if db.bodyTop == 4 then db.bodyTop = 6 end
+    end
     if TryHook() then return end
     local tries = 0
     local ticker
@@ -333,9 +400,13 @@ function plugin:BuildSettings(page)
     page:Slider({ key = "opacity", label = "Background Opacity", icon = "Spell_Shadow_Twilight", min = 0, max = 100, step = 1, format = "%d%%",
         description = "How solid the background is." })
     page:Checkbox({ key = "buttonsOutside", label = "Buttons Outside The Background", icon = "Ability_Rogue_Sprint",
-        description = "The background starts just left of the quest titles: the focus, +/- and quest item buttons sit outside it, to its left, and the titles, zone names and header text line up. Off: the background covers the whole tracker, as Questie's does." })
+        description = "The background starts just left of the quest titles: the focus, +/- and quest item buttons sit outside it, to its left, and the titles and zone names line up. Off: the background covers the whole tracker, as Questie's does." })
     page:Slider({ key = "inset", label = "Text Inset", icon = "Trade_Engineering", min = 0, max = 30, step = 1, format = "%d",
         description = "How far the text sits in from the background's left edge." })
+    page:Slider({ key = "padBottom", label = "Background Bottom", icon = "Spell_Magic_FeatherFall", min = 0, max = 30, step = 1, format = "%d",
+        description = "How far the background reaches below the last line." })
+    page:Slider({ key = "buttonGrow", label = "Bigger Buttons", icon = "INV_Misc_Spyglass_02", min = 0, max = 12, step = 1, format = "+%d px",
+        description = "Makes the quest focus and +/- buttons this much bigger than Questie draws them (it sizes them to the quest font). 0: Questie's size." })
     page:Slider({ key = "bodyTop", label = "Background Top", icon = "Spell_Nature_Earthquake", min = -20, max = 40, step = 1, format = "%d",
         description = "Moves the background's top edge (and the header bar on it) up or down; it starts just above the first line. The arrows step 1." })
 end
