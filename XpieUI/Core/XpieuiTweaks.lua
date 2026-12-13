@@ -34,7 +34,7 @@ addon.defaults.tweaks = {
         { custom = false, pos = false },   -- width (% of the full bar) and height: nil = the game's;
         { custom = false, pos = false },   -- pos: placed at x, y (bottom centre from the screen's) instead of Edit Mode's
     },
-    barArt = false,           -- action bar 1's frame on every other action bar
+    bars = {},                -- per action bar (2-8, by frame name): art, artOpacity, mini (ActionBars.lua)
     bagBar = false,           -- the bag bar without its art, folding to backpack and keyring
     bagsFolded = true,
     bagFront = true,          -- the bag bar a layer above action bar 1 (its gryphons)
@@ -259,7 +259,7 @@ local MID0, MID1 = 0.45, 0.55    -- the middle slice
 local art = {}       -- [bar] = { frame, border, dividers = { { a, b, center }, ... } }
 local saved = {}     -- [button] = the game's own button art, to put back
 
-local function ArtOn() return XpieUIDB and XpieUIDB.tweaks and XpieUIDB.tweaks.barArt end
+local function ArtOn() return addon.ActionBarsStyled and addon:ActionBarsStyled() end
 
 -- An atlas a quarter turn round: the art's top edge on the region's right,
 -- its left end at the region's top. u0..u1: the part of the art's length
@@ -400,7 +400,7 @@ end
 
 local VERTICAL = false   -- vertical bars: the turned art does not look right yet, left alone
 
-local function LayoutBarArt(bar, on)
+local function LayoutBarArt(bar, on, opacity)
     on = on and (VERTICAL or bar.isHorizontal ~= false)
     local buttons = bar.actionButtons
     if type(buttons) ~= "table" then return end
@@ -420,6 +420,7 @@ local function LayoutBarArt(bar, on)
     end
     a.frame:SetFrameLevel(bar:GetFrameLevel())
     a.frame:Show()
+    a.frame:SetAlpha((opacity or 100) / 100)
 
     -- the border: bar 1's offsets round the bar (turned with it)
     local horizontal = bar.isHorizontal ~= false
@@ -477,11 +478,21 @@ local function LayoutBarArt(bar, on)
     for i = k + 1, #a.dividers do HideDivider(a.dividers[i]) end
 end
 
+-- Each bar's own settings (the Action Bars tab, ActionBars.lua): bar 1's
+-- art and its opacity, or the mini menu look (which replaces the art).
 local function ApplyBarArt()
-    local on = ArtOn() and true or false
+    local tweaks = XpieUIDB.tweaks
+    if tweaks.barArt ~= nil then    -- before per-bar settings: one switch for every bar
+        for _, name in ipairs(ART_BARS) do addon:ActionBarConfig(name).art = tweaks.barArt and true or false end
+        tweaks.barArt = nil
+    end
     for _, name in ipairs(ART_BARS) do
         local bar = _G[name]
-        if bar then addon:SafeCall(LayoutBarArt, bar, on) end
+        if bar then
+            local cfg = addon:ActionBarConfig(name)
+            addon:SafeCall(LayoutBarArt, bar, cfg.art and not cfg.mini, cfg.artOpacity)
+            addon:ApplyMiniBar(bar, cfg.mini)
+        end
     end
 end
 

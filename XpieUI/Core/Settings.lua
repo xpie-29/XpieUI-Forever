@@ -45,17 +45,10 @@ local function ModuleRow(page, module)
 end
 
 -- Tweaks tab: small changes to the game's own UI (XpieuiTweaks.lua). The
--- status bars' size and place are on the Bar Stack tab (BarStack.lua).
+-- status bars' size and place are on the Bar Stack tab (BarStack.lua), the
+-- action bars' on the Action Bars tab (ActionBars.lua).
 local function BuildTweaksTab(page)
     page:Tab("Tweaks")
-    page:Header("Action Bars")
-    page:Checkbox({
-        label = "Bar Art On Every Bar", icon = "INV_Misc_Gear_02",
-        description = "Action bar 1's frame (not its gryphons) on every other horizontal action bar: the border behind the buttons, a divider between buttons and bar 1's button slots. Vertical bars keep their own look. Bar 1's own art is turned on or off in Edit Mode (Hide Bar Art).",
-        note = "Horizontal bars only",
-        get = function() return XpieUIDB.tweaks.barArt end,
-        set = function(value) XpieUIDB.tweaks.barArt = value and true or false; addon:SettingsChanged() end,
-    })
     page:Header("Bag Bar")
     page:Checkbox({
         label = "Folding Bag Bar", icon = "INV_Misc_Bag_08",
@@ -148,6 +141,7 @@ local function BuildMainPage()
     page:Header("Gamepad")
     page:Note("Page list: D-pad up/down pick a page, A or D-pad right open it, B closes the window. On a page: D-pad up/down move (a setting's explanation shows beside the window), A changes the setting (on a dropdown it opens the list: up/down, A picks, B cancels), D-pad left/right change sliders and dropdowns and switch tabs on the tab row, B (or D-pad left) goes back to the page list.")
     BuildTweaksTab(page)
+    addon:BuildActionBarsTab(page)
     addon:BuildBarStackTab(page)
     page:Finish()
     return page

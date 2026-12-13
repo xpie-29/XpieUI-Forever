@@ -31,9 +31,10 @@ The **Panels** page of `/xui` makes free-standing art panels from Blizzard's own
 
 ## Tweaks and Bar Stack (core)
 
-The General page of `/xui` has two more tabs for the game's own HUD:
+The General page of `/xui` has three more tabs for the game's own HUD:
 
-- **Tweaks** (`Core/XpieuiTweaks.lua`): action bar 1's frame on the other horizontal bars; the folding bag bar (no bar art, an arrow folds it to backpack and keyring, follows Edit Mode's Direction, and sits in front of action bar 1's gryphons); the addon button drawer (`Core/AddonBar.lua`).
+- **Tweaks** (`Core/XpieuiTweaks.lua`): the folding bag bar (no bar art, an arrow folds it to backpack and keyring, follows Edit Mode's Direction, and sits in front of action bar 1's gryphons); the addon button drawer (`Core/AddonBar.lua`).
+- **Action Bars** (`Core/ActionBars.lua`, the only place action bar settings live): a section per action bar from 2 up: Show Bar (the game's own setting), Bar Art (action bar 1's frame, drawn by XpieuiTweaks.lua) and its opacity, and Mini Menu Look (each button on the micro menu's button background, the icon inside). Button count, size and padding stay Edit Mode's.
 - **Bar Stack** (`Core/BarStack.lua`), one column, top to bottom: our own **cast bar** (always shown on a solid black background, the game's cast bar art while casting, name and time inside the bar; Blizzard's cast bar faded out), then the **XP bar** (Edit Mode's Status Bar 2) and the **reputation bar** (Status Bar 1). Each bar has its size in pixels, then its own X/Y from the screen's centre (never anchored to another bar), then its text: always shown, X/Y offset, font size, colour and opacity. One Stack Layer setting for all three. Then the game's **swing timers** (Forever): their width (Tweaks Forever's range strip follows it), and their time and label texts' X/Y offset and font size.
 
 ## Develop and test
