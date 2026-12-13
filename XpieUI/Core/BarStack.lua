@@ -48,6 +48,9 @@ addon.defaults.barStack = {
     swingTimeX   = 0,        -- their time text, nudged from the game's place
     swingTimeY   = 0,
     swingTimeSize = 0,       -- its font size; 0: the game's
+    swingLabelX  = 0,        -- their label ("Ranged"), the same way
+    swingLabelY  = 0,
+    swingLabelSize = 0,
 }
 
 local CONTAINERS = { "MainStatusTrackingBarContainer", "SecondaryStatusTrackingBarContainer" }
@@ -553,31 +556,54 @@ local function SwingWidth(timer)
     end
 end
 
-local function SwingTime(timer)
-    local text = FindTimeText(timer)
+-- The timer's label ("Ranged", "Main Hand"): its other font string, keyed
+-- "label" or "name", or the one holding words rather than a number.
+local labelTexts = {}
+local function FindLabelText(timer)
+    if labelTexts[timer] then return labelTexts[timer] end
+    local time = FindTimeText(timer)
+    local keyed, worded, other
+    SwingParts(timer, function(obj, owner)
+        if obj == time or obj:GetObjectType() ~= "FontString" then return end
+        for key, value in pairs(owner) do
+            if value == obj and type(key) == "string" and not keyed then
+                local k = key:lower()
+                if k:find("label", 1, true) or k:find("name", 1, true) then keyed = obj end
+            end
+        end
+        local text = obj:GetText()
+        if not worded and text and text ~= "" and not tonumber((text:gsub("s$", ""))) then worded = obj end
+        other = other or obj
+    end)
+    labelTexts[timer] = keyed or worded or other
+    return labelTexts[timer]
+end
+
+-- One of a timer's texts nudged from the game's anchor (kept while the game
+-- re-anchors it) and sized; prefix of its setting keys: "swingTime", "swingLabel".
+local function SwingText(text, prefix)
     if not text then return end
     local db = DB()
+    local function Nudge(self)
+        swingApplying = true
+        NudgeText(self, DB()[prefix .. "X"] or 0, DB()[prefix .. "Y"] or 0)
+        swingApplying = false
+    end
     if not text.xpieSwingHooked then
         text.xpieSwingHooked = true
         hooksecurefunc(text, "SetPoint", function(self)
             if swingApplying then return end
             self.xpieAnchor = nil          -- the game's new anchor, offset again
             C_Timer.After(0, function()
-                if not self.xpieAnchor then
-                    swingApplying = true
-                    NudgeText(self, DB().swingTimeX or 0, DB().swingTimeY or 0)
-                    swingApplying = false
-                end
+                if not self.xpieAnchor then Nudge(self) end
             end)
         end)
     end
-    swingApplying = true
-    NudgeText(text, db.swingTimeX or 0, db.swingTimeY or 0)
-    swingApplying = false
+    Nudge(text)
     local file, size, flags = text:GetFont()
     if file then
         if not text.xpieGameSize then text.xpieGameSize = size end
-        local want = (db.swingTimeSize or 0) > 0 and db.swingTimeSize or text.xpieGameSize
+        local want = (db[prefix .. "Size"] or 0) > 0 and db[prefix .. "Size"] or text.xpieGameSize
         if want and math.abs((size or 0) - want) > 0.05 then text:SetFont(file, want, flags or "") end
     end
 end
@@ -598,7 +624,8 @@ local function ApplySwingTimers()
                 timer:HookScript("OnShow", Again)
             end
             SwingWidth(timer)
-            SwingTime(timer)
+            SwingText(FindTimeText(timer), "swingTime")
+            SwingText(FindLabelText(timer), "swingLabel")
         end
     end
 end
@@ -822,6 +849,12 @@ local function SwingTimerSection(page)
         description = "Moves the time up or down from the game's place. The arrows step 1." }))
     page:Slider(Field("swingTimeSize", { label = "Time Font Size", icon = "INV_Misc_Book_09", min = 0, max = 24, step = 1, format = "%d",
         description = "The time's size. 0: the game's." }))
+    page:Slider(Field("swingLabelX", { label = "Label X Offset", icon = "Ability_Rogue_Sprint", min = -400, max = 400, step = 1, format = "%d",
+        description = "Moves the label (\"Ranged\", \"Main Hand\") left or right from the game's place. The arrows step 1." }))
+    page:Slider(Field("swingLabelY", { label = "Label Y Offset", icon = "Spell_Magic_FeatherFall", min = -60, max = 60, step = 1, format = "%d",
+        description = "Moves the label up or down from the game's place. The arrows step 1." }))
+    page:Slider(Field("swingLabelSize", { label = "Label Font Size", icon = "INV_Misc_Book_09", min = 0, max = 24, step = 1, format = "%d",
+        description = "The label's size. 0: the game's." }))
 end
 
 local LAYERS = {
@@ -851,9 +884,9 @@ addon:RegisterCommand("swing", function()
         if not timer then
             addon:Print(name .. ": not in this game.")
         else
-            local text = FindTimeText(timer)
-            addon:Print(("%s: %s, %d x %d, time text %s"):format(name, timer:IsShown() and "shown" or "hidden",
-                timer:GetWidth() or 0, timer:GetHeight() or 0, text and ("\"" .. (text:GetText() or "") .. "\"") or "not found"))
+            local function Quote(fs) return fs and ("\"" .. (fs:GetText() or "") .. "\"") or "not found" end
+            addon:Print(("%s: %s, %d x %d, time text %s, label %s"):format(name, timer:IsShown() and "shown" or "hidden",
+                timer:GetWidth() or 0, timer:GetHeight() or 0, Quote(FindTimeText(timer)), Quote(FindLabelText(timer))))
             SwingParts(timer, function(obj, owner)
                 if obj:GetObjectType() == "FontString" then
                     local key
