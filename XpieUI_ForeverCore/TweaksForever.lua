@@ -51,6 +51,8 @@ local part = ns:AddPart({
         alwaysShow  = true,     -- keep the strip up with no attackable target
         questReady  = 90,       -- quest XP overlay: quests ready to hand in, opacity % (Tweaks Forever's 90)
         questLog    = 45,       -- the rest of the quest log, opacity % (Tweaks Forever's 45)
+        questBright = true,     -- our bright fill in questColor (off: Tweaks Forever's grey-tinted XP fill)
+        questColor  = "ffd100",
         noTarget    = "text",   -- then the band label: "text" (No Target) or "hide"
     },
 })
@@ -392,7 +394,6 @@ end
 -- ---------------------------------------------------------------------------
 -- Lower case: the game hands an atlas name back in its own case, not the one it was set with.
 local QXP_READY, QXP_LOG = "ui-hud-experiencebar-fill-experience", "ui-hud-experiencebar-fill-prediction"
-local QXP_GOLD = { 1, 0.82, 0.05 }
 local questOverlay, questReady, questLog
 
 -- One frame: its ready and log textures, if it's the overlay.
@@ -417,26 +418,49 @@ local function FindQuestOverlay()
     end
 end
 
+-- A bar fill made to be tinted (the one Tweaks Forever lights range strip
+-- segments with): the colour comes out as picked. Tweaks Forever's own is the
+-- blue XP fill made grey and tinted, which can only come out a dark gold.
+local QXP_BRIGHT = "UI-HUD-CoolDownManager-Bar"
+local questArt = {}       -- [texture] = Tweaks Forever's atlas, to put back
+
+local function QuestArt(tex, bright)
+    if bright then
+        if not questArt[tex] then questArt[tex] = tex:GetAtlas() or false end
+        if C_Texture.GetAtlasInfo(QXP_BRIGHT) then tex:SetAtlas(QXP_BRIGHT) else tex:SetTexture("Interface\\Buttons\\WHITE8X8") end
+        tex:SetDesaturated(false)
+    elseif questArt[tex] ~= nil then
+        if questArt[tex] then tex:SetAtlas(questArt[tex]) end
+        tex:SetDesaturated(true)
+        questArt[tex] = nil
+    end
+end
+
 local function ApplyQuestOverlay()
     if not questOverlay then
         local ok, frame, ready, log = pcall(FindQuestOverlay)
         if not (ok and frame) then return end
         questOverlay, questReady, questLog = frame, ready, log
     end
-    -- the status bars' layer, above both of them
-    local strata, level = "LOW", 0
-    for _, name in ipairs({ "MainStatusTrackingBarContainer", "SecondaryStatusTrackingBarContainer" }) do
-        local c = _G[name]
-        if c then
-            strata = c:GetFrameStrata()
-            level = math.max(level, c:GetFrameLevel())
-        end
+    -- On the XP bar's own layer, just above its fill: under the bar's border
+    -- and dividers (they're on its container, a layer up), as the fill is.
+    -- Tweaks Forever anchors it to the shown bar's fill (a StatusBar).
+    local _, fill = questOverlay:GetPoint(1)
+    if fill and fill.GetFrameStrata then
+        questOverlay:SetFrameStrata(fill:GetFrameStrata())
+        questOverlay:SetFrameLevel(fill:GetFrameLevel() + 1)
     end
-    questOverlay:SetFrameStrata(strata)
-    questOverlay:SetFrameLevel(level + 10)
     local db = DB()
-    questReady:SetVertexColor(QXP_GOLD[1], QXP_GOLD[2], QXP_GOLD[3], (db.questReady or 90) / 100)
-    questLog:SetVertexColor(QXP_GOLD[1], QXP_GOLD[2], QXP_GOLD[3], (db.questLog or 45) / 100)
+    local bright = db.questBright ~= false
+    QuestArt(questReady, bright)
+    QuestArt(questLog, bright)
+    local r, g, b = 1, 0.82, 0.05
+    if bright and core.HexToRGB then
+        local cr, cg, cb = core.HexToRGB(db.questColor or "ffd100")
+        if cr then r, g, b = cr, cg, cb end
+    end
+    questReady:SetVertexColor(r, g, b, (db.questReady or 90) / 100)
+    questLog:SetVertexColor(r, g, b, (db.questLog or 45) / 100)
 end
 
 function part:OnLogin()
@@ -501,11 +525,22 @@ function part:BuildTab(page)
     page:Slider({ key = "nameSize", label = "Segment Name Size", icon = "INV_Misc_Book_11", min = 6, max = 24, step = 1, format = "%d",
         description = "The names inside each segment (the game's is 10)." })
     page:Header("Quest XP On The XP Bar")
-    page:Note("Tweaks Forever's quest XP on the experience bar (its Quest XP on the experience bar option): gold for quests ready to hand in, fainter gold for the rest of your log. Kept on the status bars' layer, just above them, so a raised bar stack doesn't hide it.")
+    page:Note("Tweaks Forever's quest XP on the experience bar (its Quest XP on the experience bar option): gold for quests ready to hand in, fainter gold for the rest of your log. Kept on the XP bar's own layer just above its fill, under the bar's border and dividers.")
     page:Slider({ key = "questReady", label = "Ready To Hand In", icon = "INV_Misc_Note_01", min = 0, max = 100, step = 1, format = "%d%%",
         description = "How solid the gold is for quests ready to hand in (Tweaks Forever's is 90%)." })
     page:Slider({ key = "questLog", label = "Rest Of The Log", icon = "INV_Misc_Book_09", min = 0, max = 100, step = 1, format = "%d%%",
         description = "How solid the fainter gold is for the rest of your quest log (Tweaks Forever's is 45%)." })
+    page:Checkbox({ key = "questBright", label = "Bright Fill", icon = "INV_Fabric_Silk_02",
+        description = "Draws the quest XP with a bar fill made to be coloured, in the colour below. Off: Tweaks Forever's own (the XP bar's blue fill made grey and tinted gold, which comes out dark)." })
+    page:ColorChoice({ key = "questColor", label = "Quest XP Colour", icon = "INV_Misc_Gem_Topaz_02",
+        description = "The quest XP's colour while Bright Fill is on: a swatch, or type a hex colour (rrggbb). The rest of the log is the same colour, fainter.",
+        swatches = {
+            { hex = "ffd100", name = "Gold" },
+            { hex = "ffb000", name = "Amber" },
+            { hex = "ff8000", name = "Orange" },
+            { hex = "40c040", name = "Green" },
+            { hex = "a335ee", name = "Purple" },
+        } })
     page:Button("Reset Range Strip", function()
         local db = ns.plugin.db
         for key, value in pairs({ stripX = 0, stripY = 0, stripWidth = 0, stripScale = 100,
