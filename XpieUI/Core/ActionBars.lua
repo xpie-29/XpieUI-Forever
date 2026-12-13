@@ -27,7 +27,7 @@ addon.ACTION_BARS = {
     { name = "MultiBar7",           number = 8 },
 }
 
-local BAR_DEFAULTS = { art = false, artOpacity = 100, mini = false }
+local BAR_DEFAULTS = { art = false, artOpacity = 100, mini = false, iconSize = 64, artPad = 0, scale = 100 }
 
 -- One bar's settings (XpieUIDB.tweaks.bars[name]), filled with defaults.
 function addon:ActionBarConfig(name)
@@ -97,7 +97,7 @@ local ATLAS_BG = "UI-HUD-MicroMenu-ButtonBG-Up"
 local ATLAS_BG_PUSHED = "UI-HUD-MicroMenu-ButtonBG-Down"
 local MICRO_W, MICRO_H = 32, 40         -- Blizzard's micro button
 local MICRO_OVERLAP = 5                 -- the micro menu's -5 padding
-local ICON_W, ICON_H = 0.78, 0.76       -- a micro button's icon, of its background (measured)
+local INNER_RATIO = 1.22                -- the micro frame's dark middle: this much taller than wide
 local HOVER_ALPHA = 0.35
 
 local mini = {}      -- [button] = { bg, pushed, glow, saved = {...} }
@@ -115,7 +115,7 @@ end
 
 local function Hidden(region) return region and { region, region:GetAlpha() } end
 
-local function MiniOn(button, pitch, vertical)
+local function MiniOn(button, pitch, vertical, iconSize)
     local m = mini[button]
     if not m then
         m = {}
@@ -180,7 +180,9 @@ local function MiniOn(button, pitch, vertical)
     -- micro shape (taller than wide), the square icon cut to it, without
     -- the action button's rounded mask
     if icon then
-        local iw, ih = w * ICON_W, h * ICON_H
+        -- the icon inside the frame's dark middle (taller than wide), Icon Size of its width
+        local iw = w * (iconSize or 64) / 100
+        local ih = math.min(h * 0.92, iw * INNER_RATIO)
         icon:ClearAllPoints()
         icon:SetPoint("CENTER")
         icon:SetSize(iw, ih)
@@ -245,7 +247,7 @@ local function MicroPart(key)
     return part
 end
 
-local function MiniPanel(bar, shown, opacity)
+local function MiniPanel(bar, shown, opacity, pad)
     local p = panels[bar]
     if not shown then
         if p then p.frame:Hide() end
@@ -254,7 +256,8 @@ local function MiniPanel(bar, shown, opacity)
     local first, last
     for _, button in ipairs(bar.actionButtons) do
         local m = mini[button]
-        if m and m.on and button:IsShown() then
+        -- shown with art (an empty slot with Edit Mode's Always Show Buttons off is only faded)
+        if m and m.on and button:IsShown() and button:GetAlpha() > 0.01 then
             first = first or m
             last = m
         end
@@ -272,7 +275,10 @@ local function MiniPanel(bar, shown, opacity)
     p.frame:SetAllPoints(bar)
     local k = first.bg:GetHeight() / MICRO_H          -- the micro menu's units to ours
     for i, key in ipairs(PANEL_PARTS) do
-        local part = MicroPart(key)
+        -- both pieces on the border's rect (the background art is the dark
+        -- inside it), out by Bar Art Padding
+        local part, edge = MicroPart(key), MicroPart("BorderArt")
+        local d = pad or 0
         local tex = p[key]
         if not tex then
             tex = p.frame:CreateTexture(nil, part.layer or "BACKGROUND", nil, part.sub or (i - 8))
@@ -280,8 +286,8 @@ local function MiniPanel(bar, shown, opacity)
         end
         tex:SetAtlas(part.atlas)
         tex:ClearAllPoints()
-        tex:SetPoint("TOPLEFT", first.bg, "TOPLEFT", part.l * k, part.t * k)
-        tex:SetPoint("BOTTOMRIGHT", last.bg, "BOTTOMRIGHT", part.r * k, part.b * k)
+        tex:SetPoint("TOPLEFT", first.bg, "TOPLEFT", edge.l * k - d, edge.t * k + d)
+        tex:SetPoint("BOTTOMRIGHT", last.bg, "BOTTOMRIGHT", edge.r * k + d, edge.b * k - d)
     end
     p.frame:SetAlpha((opacity or 100) / 100)
     p.frame:Show()
@@ -289,7 +295,17 @@ end
 
 -- One bar's buttons in the mini look, or back to the game's. Out of combat
 -- only (XpieuiTweaks.lua's ApplyTweaks, which calls this, never runs in it).
-function addon:ApplyMiniBar(bar, on, panel, opacity)
+function addon:ApplyMiniBar(bar, on, cfg)
+    -- Scale: fine steps on top of Edit Mode's (whose Icon Size jumps 10%).
+    -- The bar's own scale, which Edit Mode leaves alone; the game's kept to
+    -- go back to at 100.
+    local scale = cfg.scale or 100
+    if scale ~= 100 or bar.xpieBaseScale then
+        if not bar.xpieBaseScale then bar.xpieBaseScale = bar:GetScale() end
+        bar:SetScale(bar.xpieBaseScale * scale / 100)
+        if scale == 100 then bar.xpieBaseScale = nil end
+    end
+
     local buttons = type(bar.actionButtons) == "table" and bar.actionButtons or {}
     -- the spacing between neighbours (Edit Mode's size and padding)
     local pitch, vertical
@@ -310,9 +326,9 @@ function addon:ApplyMiniBar(bar, on, panel, opacity)
         end
     end
     for _, button in ipairs(buttons) do
-        if on then addon:SafeCall(MiniOn, button, pitch, vertical) else addon:SafeCall(MiniOff, button) end
+        if on then addon:SafeCall(MiniOn, button, pitch, vertical, cfg.iconSize) else addon:SafeCall(MiniOff, button) end
     end
-    addon:SafeCall(MiniPanel, bar, on and panel, opacity)
+    addon:SafeCall(MiniPanel, bar, on and cfg.art, cfg.artOpacity, cfg.artPad)
 end
 
 -- What the micro menu's own frames draw (for the bar background behind
@@ -370,6 +386,18 @@ function addon:BuildActionBarsTab(page)
                 description = "Each button drawn like the micro menu's buttons (bottom right): the micro button background, the icon inside it, no action button frame, packed like the menu whatever Edit Mode's padding. Bar Art puts the micro menu's panel behind them. Turn off Edit Mode's Always Show Buttons to hide empty slots, as the menu has none.",
                 get = function() return Cfg().mini end,
                 set = function(value) Cfg().mini = value and true or false; Changed() end })
+            page:Slider({ label = "Icon Size", icon = "INV_Misc_Spyglass_02", min = 40, max = 100, step = 1, format = "%d%%",
+                description = "Mini Menu Look: how wide the icon is, of the button's frame (it's cut a little taller than wide, like the frame's dark middle). Lower keeps the bronze edge clear.",
+                get = function() return Cfg().iconSize end,
+                set = function(value) Cfg().iconSize = value; Changed() end })
+            page:Slider({ label = "Bar Art Padding", icon = "Trade_Engineering", min = -20, max = 20, step = 1, format = "%d",
+                description = "Mini Menu Look: the panel's edge out (+) from or in (-) towards the buttons, from the micro menu's own margin. The arrows step 1.",
+                get = function() return Cfg().artPad end,
+                set = function(value) Cfg().artPad = value; Changed() end })
+            page:Slider({ label = "Scale", icon = "Ability_Warrior_Charge", min = 50, max = 150, step = 1, format = "%d%%",
+                description = "The whole bar, in 1% steps on top of Edit Mode's Icon Size (which jumps 10%). It grows from where Edit Mode anchors it; nudge it in Edit Mode after. Not in combat.",
+                get = function() return Cfg().scale end,
+                set = function(value) Cfg().scale = value; Changed() end })
         end
     end
 end
