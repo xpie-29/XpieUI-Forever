@@ -49,6 +49,8 @@ local part = ns:AddPart({
         capWidth    = 8,        -- end cap width, in the art's pixels
         segHeight   = 0,        -- segment height; 0: Tweaks Forever's (15, 17 with icons)
         alwaysShow  = true,     -- keep the strip up with no attackable target
+        questReady  = 90,       -- quest XP overlay: quests ready to hand in, opacity % (Tweaks Forever's 90)
+        questLog    = 45,       -- the rest of the quest log, opacity % (Tweaks Forever's 45)
         noTarget    = "text",   -- then the band label: "text" (No Target) or "hide"
     },
 })
@@ -378,14 +380,65 @@ end
 -- ---------------------------------------------------------------------------
 -- Plugin
 -- ---------------------------------------------------------------------------
+-- ---------------------------------------------------------------------------
+-- Quest XP on the experience bar (Tweaks Forever's UI/QuestXPBar.lua, 2.9.31):
+-- an unnamed frame on UIParent, fixed on the LOW layer, with two textures:
+-- the XP fill (UI-HUD-ExperienceBar-Fill-Experience) for quests ready to
+-- hand in and the prediction fill (...-Fill-Prediction) for the rest of the
+-- log, both desaturated and tinted gold. With the bar stack raised above
+-- LOW it sits behind the XP bar, so it's kept on the status bars' layer,
+-- just above them, and its two fills' opacity is ours.
+-- ---------------------------------------------------------------------------
+local QXP_READY, QXP_LOG = "UI-HUD-ExperienceBar-Fill-Experience", "UI-HUD-ExperienceBar-Fill-Prediction"
+local QXP_GOLD = { 1, 0.82, 0.05 }
+local questOverlay, questReady, questLog
+
+local function FindQuestOverlay()
+    for _, child in ipairs({ UIParent:GetChildren() }) do
+        if not child:GetName() and child:GetObjectType() == "Frame" then
+            local ready, log
+            for _, region in ipairs({ child:GetRegions() }) do
+                local atlas = region:GetObjectType() == "Texture" and region.GetAtlas and region:GetAtlas()
+                if atlas == QXP_READY then ready = region elseif atlas == QXP_LOG then log = region end
+            end
+            if ready and log then return child, ready, log end
+        end
+    end
+end
+
+local function ApplyQuestOverlay()
+    if not questOverlay then
+        local ok, frame, ready, log = pcall(FindQuestOverlay)
+        if not (ok and frame) then return end
+        questOverlay, questReady, questLog = frame, ready, log
+    end
+    -- the status bars' layer, above both of them
+    local strata, level = "LOW", 0
+    for _, name in ipairs({ "MainStatusTrackingBarContainer", "SecondaryStatusTrackingBarContainer" }) do
+        local c = _G[name]
+        if c then
+            strata = c:GetFrameStrata()
+            level = math.max(level, c:GetFrameLevel())
+        end
+    end
+    questOverlay:SetFrameStrata(strata)
+    questOverlay:SetFrameLevel(level + 10)
+    local db = DB()
+    questReady:SetVertexColor(QXP_GOLD[1], QXP_GOLD[2], QXP_GOLD[3], (db.questReady or 90) / 100)
+    questLog:SetVertexColor(QXP_GOLD[1], QXP_GOLD[2], QXP_GOLD[3], (db.questLog or 45) / 100)
+end
+
 function part:OnLogin()
     -- The strip gets its segments with the first attackable target.
     finder:RegisterEvent("PLAYER_TARGET_CHANGED")
     finder:SetScript("OnEvent", function() C_Timer.After(0.1, TryFind) end)
+    -- Tweaks Forever builds its quest XP overlay at login; the stack's layer can change after
+    C_Timer.After(1, function() core:SafeCall(ApplyQuestOverlay) end)
     TryFind()
 end
 
 function part:Apply()
+    core:SafeCall(ApplyQuestOverlay)
     if strip then
         ApplyAllParts()
         ApplyVisibility()
@@ -436,6 +489,12 @@ function part:BuildTab(page)
         description = "The band label's size (the game's is 12)." })
     page:Slider({ key = "nameSize", label = "Segment Name Size", icon = "INV_Misc_Book_11", min = 6, max = 24, step = 1, format = "%d",
         description = "The names inside each segment (the game's is 10)." })
+    page:Header("Quest XP On The XP Bar")
+    page:Note("Tweaks Forever's quest XP on the experience bar (its Quest XP on the experience bar option): gold for quests ready to hand in, fainter gold for the rest of your log. Kept on the status bars' layer, just above them, so a raised bar stack doesn't hide it.")
+    page:Slider({ key = "questReady", label = "Ready To Hand In", icon = "INV_Misc_Note_01", min = 0, max = 100, step = 1, format = "%d%%",
+        description = "How solid the gold is for quests ready to hand in (Tweaks Forever's is 90%)." })
+    page:Slider({ key = "questLog", label = "Rest Of The Log", icon = "INV_Misc_Book_09", min = 0, max = 100, step = 1, format = "%d%%",
+        description = "How solid the fainter gold is for the rest of your quest log (Tweaks Forever's is 45%)." })
     page:Button("Reset Range Strip", function()
         local db = ns.plugin.db
         for key, value in pairs({ stripX = 0, stripY = 0, stripWidth = 0, stripScale = 100,
