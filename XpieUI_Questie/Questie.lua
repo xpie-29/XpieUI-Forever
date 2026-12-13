@@ -48,6 +48,7 @@ local plugin = core:RegisterPlugin("questie", {
         buttonGrow     = 4,          -- the icons this much bigger than Questie's
         iconGap        = 2,          -- the first icon left of the quest title
         iconSpacing    = 2,          -- between the icons
+        hideExpand     = false,      -- hide the quests' +/- buttons
     },
 })
 ns.plugin = plugin
@@ -192,6 +193,8 @@ local function PlaceIcons(line)
         local button = line[key]
         if button then
             if not button.xpieBase then button.xpieBase = button:GetHeight() end
+            -- Hide +/- Buttons: kept hidden each time Questie shows one.
+            if key == "expandQuest" and db.hideExpand and button:IsShown() then button:Hide() end
             if button:IsShown() then
                 local size = button.xpieBase + extra
                 button:SetSize(size, size)
@@ -245,6 +248,58 @@ local function Expanded()
     return Questie and Questie.db and Questie.db.char and Questie.db.char.isTrackerExpanded
 end
 
+-- Minimise button at the header's right end (where the Zygor module's
+-- close button sits): the native tracker's collapse / expand art. It folds
+-- the tracker the way Questie's own header click does (the list hides, the
+-- header stays). On Questie's frame, above its fold button that covers the bar.
+local MIN_SIZE, MIN_X = 20, 7
+local MIN_ART = {
+    collapse = { "ui-questtrackerbutton-collapse-all", "ui-questtrackerbutton-secondary-collapse" },
+    expand   = { "ui-questtrackerbutton-expand-all", "ui-questtrackerbutton-secondary-expand" },
+}
+local minButton
+
+local function FirstAtlas(list, suffix)
+    for _, name in ipairs(list) do
+        if C_Texture.GetAtlasInfo(name .. (suffix or "")) then return name .. (suffix or "") end
+    end
+end
+
+local function MinButton(tq)
+    if not tq then return end
+    if not minButton then
+        minButton = CreateFrame("Button", nil, base)
+        minButton:SetSize(MIN_SIZE, MIN_SIZE)
+        minButton:RegisterForClicks("LeftButtonUp")
+        minButton.art = minButton:CreateTexture(nil, "ARTWORK")
+        minButton.art:SetAllPoints()
+        local glow = minButton:CreateTexture(nil, "HIGHLIGHT")
+        glow:SetAllPoints()
+        local hover = C_Texture.GetAtlasInfo("ui-questtrackerbutton-yellow-highlight") and "ui-questtrackerbutton-yellow-highlight"
+        if hover then glow:SetAtlas(hover) glow:SetBlendMode("ADD") end
+        minButton:SetScript("OnClick", function()
+            local click = tq:GetScript("OnClick")
+            if click then click(tq, "LeftButton") end
+        end)
+        minButton:HookScript("OnMouseDown", function(self) if self.pushed then self.art:SetAtlas(self.pushed) end end)
+        minButton:HookScript("OnMouseUp", function(self) if self.normal then self.art:SetAtlas(self.normal) end end)
+        minButton:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            GameTooltip:SetText(Expanded() and "Hide Quests" or "Show Quests")
+            GameTooltip:Show()
+        end)
+        minButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+    local list = Expanded() and MIN_ART.collapse or MIN_ART.expand
+    minButton.normal = FirstAtlas(list)
+    minButton.pushed = FirstAtlas(list, "-pressed") or minButton.normal
+    if minButton.normal then minButton.art:SetAtlas(minButton.normal) end
+    minButton:ClearAllPoints()
+    minButton:SetPoint("RIGHT", header, "RIGHT", -MIN_X, 0)
+    minButton:SetFrameLevel(tq:GetFrameLevel() + 2)
+    minButton:Show()
+end
+
 local function Refresh()
     if not Running() then return end
     local db = DB()
@@ -290,17 +345,18 @@ local function Refresh()
             header:SetPoint("BOTTOMLEFT", holder, "TOPLEFT", -reach, y)
             header:SetPoint("BOTTOMRIGHT", holder, "TOPRIGHT", reach, y)
         else
-            local _, qy = qHeader:GetCenter()
-            local bt = base:GetTop()
-            local dy = (qy and bt) and (qy - bt) or -20
-            header:SetPoint("LEFT", base, "TOPLEFT", left - reach, dy)
-            header:SetPoint("RIGHT", base, "TOPRIGHT", reach, dy)
+            -- Folded: where it sits open (Questie's header row is 10 down,
+            -- the header font + 5 high), so only the list goes away.
+            local hfs = Questie.db.profile.trackerFontSizeHeader or 12
+            local y = -10 - (hfs + 5) + (db.bodyTop or 4) + (db.headerY or 0)
+            header:SetPoint("BOTTOMLEFT", base, "TOPLEFT", left - reach, y)
+            header:SetPoint("BOTTOMRIGHT", base, "TOPRIGHT", reach, y)
         end
-        -- The gear at the bar's left end and the title after it, as on the
-        -- Zygor module's title bar.
+        -- The gear at the bar's left end, the title after it and the
+        -- minimise button at its right end, as on the Zygor module's bar.
         title:ClearAllPoints()
         title:SetPoint("LEFT", header, "LEFT", GEAR_X + GEAR_SIZE + 5, 0)
-        title:SetPoint("RIGHT", header, "RIGHT", -8, 0)
+        title:SetPoint("RIGHT", header, "RIGHT", -(MIN_X + MIN_SIZE + 6), 0)
         title:SetText(db.title or "")
 
         -- Questie's text hidden; its buttons kept: the fold button over our
@@ -320,8 +376,12 @@ local function Refresh()
             if tq then icon:SetFrameLevel(tq:GetFrameLevel() + 2) end
         end
         setting = false
-    elseif qHeader and qHeader.trackedQuests and qHeader.trackedQuests.label then
-        qHeader.trackedQuests.label:SetAlpha(1)
+        MinButton(tq)
+    else
+        if minButton then minButton:Hide() end
+        if qHeader and qHeader.trackedQuests and qHeader.trackedQuests.label then
+            qHeader.trackedQuests.label:SetAlpha(1)
+        end
     end
 
     PlaceZoneNames(outside and QuestMargin() or 0)
@@ -417,7 +477,7 @@ end
 function plugin:BuildSettings(page)
     page:Header("Header")
     page:Checkbox({ key = "header", label = "Quest Tracker Header", icon = "INV_Misc_Book_08",
-        description = "The quest tracker's gold header bar in place of Questie's \"Questie Tracker\" line. Clicking it still folds and unfolds the tracker." })
+        description = "The quest tracker's gold header bar in place of Questie's \"Questie Tracker\" line, with Questie's settings gear at its left end and a minimise button at its right end that hides and shows the quest list (the header stays)." })
     page:TextInput({ key = "title", label = "Header Text", icon = "INV_Misc_Note_01", maxLetters = 40,
         description = "What the header says. Press Enter to keep it." })
     page:Slider({ key = "headerY", label = "Header Y Offset", icon = "Spell_Magic_FeatherFall", min = -40, max = 40, step = 1, format = "%d",
@@ -437,6 +497,8 @@ function plugin:BuildSettings(page)
         description = "How far the background reaches below the last line." })
     page:Slider({ key = "buttonGrow", label = "Bigger Buttons", icon = "INV_Misc_Spyglass_02", min = 0, max = 12, step = 1, format = "+%d px",
         description = "Makes the icons in front of the quest titles (+/-, play, quest focus) this much bigger than Questie draws them (it sizes them to the quest font). 0: Questie's size." })
+    page:Checkbox({ key = "hideExpand", label = "Hide +/- Buttons", icon = "Ability_Hunter_EagleEye",
+        description = "Hides the +/- button in front of each quest (Questie can only fade it). The next icon (play, or quest focus) moves into its place next to the title." })
     page:Slider({ key = "iconGap", label = "Icon X Offset", icon = "Ability_Rogue_Sprint", min = -10, max = 30, step = 1, format = "%d",
         description = "How far left of the quest title the first icon sits. The icons are laid out from the title leftwards (+/-, play, quest focus), skipping any that are off, so the first shown is always next to the title. The arrows step 1." })
     page:Slider({ key = "iconSpacing", label = "Icon Spacing", icon = "Trade_Engineering", min = 0, max = 12, step = 1, format = "%d",
