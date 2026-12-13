@@ -42,6 +42,8 @@ local plugin = core:RegisterPlugin("questie", {
         opacity        = 80,         -- %
         buttonsOutside = true,       -- background starts at the quest titles
         inset          = 8,          -- the text in from the background's left edge
+        headerY        = 0,          -- the header bar up (+) or down from the background's top
+        bodyTop        = 4,          -- the background's top, up (+) from under Questie's header row
     },
 })
 ns.plugin = plugin
@@ -123,6 +125,33 @@ local function PlaceZoneNames(shift)
     end
 end
 
+-- Questie's options button ("?") as Blizzard's gold settings gear (the
+-- Damage Meter's, as on the Zygor module's title bar): its own icon hidden,
+-- the gear drawn on the button, pressed art while held. Clicks stay Questie's.
+local GEAR = {
+    normal = "common-dropdown-a-button-settings-shadowless",
+    pushed = "common-dropdown-a-button-settings-pressed-shadowless",
+    hover  = "common-dropdown-a-button-settings-hover-shadowless",
+}
+local GEAR_SIZE = 27
+
+local function Gear(icon)
+    if icon.texture then icon.texture:SetAlpha(0) end
+    if not icon.xpieGear then
+        local art = icon:CreateTexture(nil, "ARTWORK")
+        art:SetAtlas(GEAR.normal)
+        art:SetAllPoints()
+        local glow = icon:CreateTexture(nil, "HIGHLIGHT")
+        glow:SetAtlas(GEAR.hover)
+        glow:SetAllPoints()
+        glow:SetBlendMode("BLEND")
+        icon:HookScript("OnMouseDown", function() art:SetAtlas(GEAR.pushed) end)
+        icon:HookScript("OnMouseUp", function() art:SetAtlas(GEAR.normal) end)
+        icon.xpieGear = art
+    end
+    icon:SetSize(GEAR_SIZE, GEAR_SIZE)
+end
+
 local function Expanded()
     return Questie and Questie.db and Questie.db.char and Questie.db.char.isTrackerExpanded
 end
@@ -136,8 +165,17 @@ local function Refresh()
     local inset = db.inset or 8
     local left = outside and math.max(0, TitleX() - inset) or 0
 
+    -- The background starts under Questie's header row (its text is hidden;
+    -- our header bar sits above the background instead), so the quests
+    -- start near its top.
+    local top = 0
+    local headerShown = db.header and qHeader and qHeader:IsShown()
+    if headerShown and Expanded() and not (Questie.db.profile and Questie.db.profile.moveHeaderToBottom) then
+        local qb, bt = qHeader:GetBottom(), base:GetTop()
+        if qb and bt then top = math.min(0, qb - bt + (db.bodyTop or 4)) end
+    end
     holder:ClearAllPoints()
-    holder:SetPoint("TOPLEFT", base, "TOPLEFT", left, 0)
+    holder:SetPoint("TOPLEFT", base, "TOPLEFT", left, top)
     holder:SetPoint("BOTTOMRIGHT", base, "BOTTOMRIGHT", 0, 0)
     holder:Show()
 
@@ -150,17 +188,23 @@ local function Refresh()
     end
     if body then body:SetAlpha((db.opacity or 80) / 100) end
 
-    -- Header bar over Questie's header row (top, or bottom when folded or
-    -- moved there), the background's width.
-    local headerShown = db.header and qHeader and qHeader:IsShown()
+    -- Header bar: on top of the background (its own piece, like the native
+    -- tracker's header over its list), the background's width; Header Y
+    -- moves it. Folded, it stays on Questie's header row.
     header:SetShown(headerShown and true or false)
     if headerShown then
-        local _, qy = qHeader:GetCenter()
-        local top = base:GetTop()
-        local dy = (qy and top) and (qy - top) or -20
         header:ClearAllPoints()
-        header:SetPoint("LEFT", base, "TOPLEFT", left, dy)
-        header:SetPoint("RIGHT", base, "TOPRIGHT", 0, dy)
+        if Expanded() then
+            local y = db.headerY or 0
+            header:SetPoint("BOTTOMLEFT", holder, "TOPLEFT", 0, y)
+            header:SetPoint("BOTTOMRIGHT", holder, "TOPRIGHT", 0, y)
+        else
+            local _, qy = qHeader:GetCenter()
+            local bt = base:GetTop()
+            local dy = (qy and bt) and (qy - bt) or -20
+            header:SetPoint("LEFT", base, "TOPLEFT", left, dy)
+            header:SetPoint("RIGHT", base, "TOPRIGHT", 0, dy)
+        end
         title:ClearAllPoints()
         title:SetPoint("LEFT", header, "LEFT", inset, 0)
         title:SetPoint("RIGHT", header, "RIGHT", -8, 0)
@@ -176,9 +220,15 @@ local function Refresh()
             tq:SetAllPoints(header)
         end
         local icon = qHeader.questieIcon
-        if icon and outside then
+        if icon then
+            Gear(icon)
             icon:ClearAllPoints()
-            icon:SetPoint("RIGHT", header, "LEFT", -GAP, 0)
+            if outside then
+                icon:SetPoint("RIGHT", header, "LEFT", -GAP, 0)
+            else
+                icon:SetPoint("LEFT", header, "LEFT", 4, 0)
+                title:SetPoint("LEFT", header, "LEFT", inset + GEAR_SIZE + 2, 0)
+            end
         end
         setting = false
     elseif qHeader and qHeader.trackedQuests and qHeader.trackedQuests.label then
@@ -273,6 +323,8 @@ function plugin:BuildSettings(page)
         description = "The quest tracker's gold header bar in place of Questie's \"Questie Tracker\" line. Clicking it still folds and unfolds the tracker." })
     page:TextInput({ key = "title", label = "Header Text", icon = "INV_Misc_Note_01", maxLetters = 40,
         description = "What the header says. Press Enter to keep it." })
+    page:Slider({ key = "headerY", label = "Header Y Offset", icon = "Spell_Magic_FeatherFall", min = -40, max = 40, step = 1, format = "%d",
+        description = "The header bar sits on top of the background; this moves it up or down from there. The arrows step 1." })
 
     page:Header("Background")
     page:Dropdown({ key = "look", label = "Background", icon = "INV_Fabric_Silk_02",
@@ -284,6 +336,8 @@ function plugin:BuildSettings(page)
         description = "The background starts just left of the quest titles: the focus, +/- and quest item buttons sit outside it, to its left, and the titles, zone names and header text line up. Off: the background covers the whole tracker, as Questie's does." })
     page:Slider({ key = "inset", label = "Text Inset", icon = "Trade_Engineering", min = 0, max = 30, step = 1, format = "%d",
         description = "How far the text sits in from the background's left edge." })
+    page:Slider({ key = "bodyTop", label = "Background Top", icon = "Spell_Nature_Earthquake", min = -20, max = 40, step = 1, format = "%d",
+        description = "Moves the background's top edge (and the header bar on it) up or down; it starts just above the first line. The arrows step 1." })
 end
 
 core:RegisterCommand("questie", function()
