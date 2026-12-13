@@ -149,8 +149,8 @@ local function Resize(c, w, h, fewer, s)
     end
 end
 
--- Custom Position: the bar's bottom centre at x, y from the screen's bottom
--- centre, in the bar's own units, 1px at a time. Edit Mode's anchor is kept
+-- Custom Position: the bar's centre at x, y from the screen's centre, in
+-- the bar's own units, 1px at a time, each bar on its own. Edit Mode's anchor is kept
 -- (whatever it last set) and put back when this is turned off.
 local function ScreenRatio(c)
     local mine = c:GetEffectiveScale()
@@ -161,18 +161,27 @@ end
 function addon:GetStatusBarPosition(i)
     local c = Container(i)
     local db = BarDB(i)
-    if db and db.x and db.y then return db.x, db.y end
+    if db and db.posAnchor == "center" and db.x and db.y then return db.x, db.y end
     if not c or not c:GetCenter() then return 0, 0 end
-    local cx = c:GetCenter()
-    local ux = UIParent:GetCenter() * ScreenRatio(c)
-    return math.floor(cx - ux + 0.5), math.floor((c:GetBottom() or 0) + 0.5)
+    local cx, cy = c:GetCenter()
+    local ux, uy = UIParent:GetCenter()
+    local r = ScreenRatio(c)
+    return math.floor(cx - ux * r + 0.5), math.floor(cy - uy * r + 0.5)
 end
 
--- The sliders' range: the screen, in the bar's units.
+-- The sliders' range: the bar's centre anywhere on the screen, in its units.
 function addon:GetStatusBarRange(i)
     local c = Container(i)
     local r = c and ScreenRatio(c) or 1
-    return math.floor(UIParent:GetWidth() * r / 2), math.floor(UIParent:GetHeight() * r)
+    return math.floor(UIParent:GetWidth() * r / 2), math.floor(UIParent:GetHeight() * r / 2)
+end
+
+-- Width in pixels (the bar's own units): the set one, else what it is now.
+function addon:GetStatusBarWidth(i)
+    local c = Container(i)
+    local db = BarDB(i)
+    if db and db.widthPx then return db.widthPx end
+    return c and math.floor(c:GetWidth() + 0.5) or 400
 end
 
 local function ApplyPosition(i)
@@ -182,9 +191,13 @@ local function ApplyPosition(i)
     local s = state[i] or {}
     state[i] = s
     if db.pos then
+        -- 0.13 test builds placed it from the screen's bottom: start again from where it is
+        if db.posAnchor ~= "center" then
+            db.x, db.y, db.posAnchor = nil, nil, "center"
+        end
         if not (db.x and db.y) then db.x, db.y = addon:GetStatusBarPosition(i) end
         local p, rel, rp, x, y = c:GetPoint(1)
-        local ours = p == "BOTTOM" and rel == UIParent and rp == "BOTTOM" and c:GetNumPoints() == 1
+        local ours = p == "CENTER" and rel == UIParent and rp == "CENTER" and c:GetNumPoints() == 1
             and math.abs((x or 0) - db.x) < 0.01 and math.abs((y or 0) - db.y) < 0.01
         if ours then return end
         -- Not ours: Edit Mode's anchor (all its points), latest kept, to put back later
@@ -192,7 +205,7 @@ local function ApplyPosition(i)
         for n = 1, c:GetNumPoints() do s.anchor[n] = { c:GetPoint(n) } end
         s.placed = true
         c:ClearAllPoints()
-        c:SetPoint("BOTTOM", UIParent, "BOTTOM", db.x, db.y)
+        c:SetPoint("CENTER", UIParent, "CENTER", db.x, db.y)
     elseif s.placed then
         s.placed = nil
         if s.anchor and #s.anchor > 0 then
@@ -213,9 +226,11 @@ local function ApplyBar(i)
     s.hidden = s.hidden or {}
     if db.custom then
         local pct, height = addon:GetStatusBarSize(i)
-        local tw = w * 100 / EditModePercent(c) * pct / 100
+        local full = w * 100 / EditModePercent(c)      -- the 100% bar
+        -- width in pixels (widthPx); older settings: a % of the full bar
+        local tw = db.widthPx or full * pct / 100
         s.target = { tw, height }
-        Resize(c, tw, height, pct < FEWER_BELOW, s)
+        Resize(c, tw, height, tw < full * FEWER_BELOW / 100, s)
     elseif s.target then
         s.target = nil
         Resize(c, w, h, false, s)

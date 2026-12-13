@@ -4,19 +4,23 @@
 -- the three read as one stack of equal bars. Set on the settings' Bar Stack
 -- tab.
 --
--- Cast bar: our own frame, the size of the status bars and docked above the
--- upper one with the same gap as between them (plus an offset). Always
--- shown: idle it's the cast bar's own background and frame; casting it
--- fills with the game's cast bar art (standard, channel, can't-interrupt,
--- interrupted), with the spell's name and the time left inside the bar.
--- The cast bar art is drawn in three pieces (ends at their own shape, the
--- middle stretched), as the bar is far longer than the art.
--- Blizzard's own cast bar (an Edit Mode frame) is only faded out, never
--- hidden or moved.
+-- Every bar is placed on its own from the screen's centre (X, Y), never
+-- anchored to another, so each moves 1px at a time without the others.
 --
--- Status bar text: kept shown (the game shows it only under the mouse), and
--- its font size, colour and opacity set per bar, like the cast bar's.
+-- Cast bar: our own frame. First placed where the status bars' stack would
+-- put it (above the upper bar, their size), then by its own X, Y, width and
+-- height. Always shown: idle it's a solid black background and the cast
+-- bar's frame; casting it fills with the game's cast bar art (standard,
+-- channel, can't-interrupt, interrupted), with the spell's name and the time
+-- left inside the bar. Blizzard's own cast bar (an Edit Mode frame) is only
+-- faded out, never hidden or moved.
+--
+-- Status bars: their size and place are XpieuiTweaks.lua's (Custom Size,
+-- Custom Position). Here their text: kept shown (the game shows it only
+-- under the mouse), its font size, colour, opacity and offset per bar.
 -- Only font strings are changed on the game's bars, never their frames.
+-- Layer: the stack's strata (all three bars), so they can sit over a
+-- background panel; "game" leaves the game's own.
 
 local _, addon = ...
 
@@ -25,10 +29,16 @@ local FONT_DEFAULT = { size = 12, color = "ffffff", opacity = 100 }
 addon.defaults.barStack = {
     castBar      = true,     -- our cast bar on top of the status bars
     hideBlizzard = true,     -- fade out the game's own cast bar
-    castX        = 0,        -- offsets from the docked place
-    castY        = 0,
-    castHeight   = 0,        -- 0: the status bars' height
-    castCap      = 12,       -- cast bar art end width, in the art's pixels
+    -- castX, castY, castWidth, castHeight: its centre from the screen's and
+    -- its size, set the first time from where the stack would put it
+    castBg       = 100,      -- background (solid black) opacity, %
+    castTextX    = 0,        -- the name and time, nudged inside the bar
+    castTextY    = 0,
+    bar1TextX    = 0,        -- the status bars' text, nudged from the game's place
+    bar1TextY    = 0,
+    bar2TextX    = 0,
+    bar2TextY    = 0,
+    strata       = "game",   -- the stack's layer: "game" (the game's own) or a strata
     alwaysText1  = true,     -- status bar 1 text always shown
     alwaysText2  = true,     -- status bar 2 text always shown
     castFont     = CopyTable(FONT_DEFAULT),
@@ -239,13 +249,16 @@ local EVENTS = {
     UNIT_SPELLCAST_INTERRUPTED = function() if cast.state == "cast" or cast.state == "channel" then EndCast("interrupted") end end,
 }
 
+local CAST_CAP = 12      -- the cast bar frame art's ends, kept unstretched (art pixels)
+
 local function MakeBar()
     bar = CreateFrame("Frame", "XpieUICastBar", UIParent)
     bar:EnableMouse(false)
     bar.inner = CreateFrame("Frame", nil, bar)
     bar.inner:SetPoint("TOPLEFT", bar, "TOPLEFT", INSET_L, -INSET_T)
     bar.inner:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -INSET_R, INSET_B)
-    bar.background = NewPieces(bar.inner, "BACKGROUND")
+    bar.background = bar.inner:CreateTexture(nil, "BACKGROUND")
+    bar.background:SetAllPoints(bar.inner)
     bar.status = CreateFrame("StatusBar", nil, bar.inner)
     bar.status:SetAllPoints(bar.inner)
     bar.status:SetMinMaxValues(0, 1)
@@ -256,13 +269,10 @@ local function MakeBar()
     bar.border = NewPieces(bar.over, "ARTWORK")
     bar.spark = bar.over:CreateTexture(nil, "OVERLAY")
     bar.name = bar.over:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    bar.name:SetPoint("LEFT", bar.inner, "LEFT", 6, 0)
     bar.name:SetJustifyH("LEFT")
     bar.name:SetWordWrap(false)
     bar.time = bar.over:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    bar.time:SetPoint("RIGHT", bar.inner, "RIGHT", -6, 0)
     bar.time:SetJustifyH("RIGHT")
-    bar.name:SetPoint("RIGHT", bar.time, "LEFT", -6, 0)
     bar:SetScript("OnUpdate", OnUpdate)
     bar:SetScript("OnEvent", function(_, event, unit)
         if unit ~= "player" then return end
@@ -277,16 +287,24 @@ end
 function addon:LayoutCastBarArt()
     if not bar then return end
     local db = DB()
-    local h = bar.inner:GetHeight()
-    LayoutPieces(bar.background, bar.inner, NativeAtlas("Background", "ui-castingbar-background"), db.castCap, h)
-    LayoutPieces(bar.border, bar.inner, NativeAtlas("Border", "ui-castingbar-frame"), db.castCap, h)
+    local h = math.max(1, bar.inner:GetHeight() or 1)
+    bar.background:SetColorTexture(0, 0, 0, (db.castBg or 100) / 100)
+    LayoutPieces(bar.border, bar.inner, NativeAtlas("Border", "ui-castingbar-frame"), CAST_CAP, h)
     local spark = NativeAtlas("Spark", "ui-castingbar-pip")
     if spark then bar.spark:SetAtlas(spark) else bar.spark:SetColorTexture(1, 1, 1, 0.8) end
     bar.spark:SetSize(math.max(2, h * 4 / 15), h + 6)
+    -- the name at the left, the time at the right, both nudged together
+    local x, y = db.castTextX or 0, db.castTextY or 0
+    bar.time:ClearAllPoints()
+    bar.time:SetPoint("RIGHT", bar.inner, "RIGHT", -6 + x, y)
+    bar.name:ClearAllPoints()
+    bar.name:SetPoint("LEFT", bar.inner, "LEFT", 6 + x, y)
+    bar.name:SetPoint("RIGHT", bar.time, "LEFT", -6, 0)
 end
 
--- Docked above the upper shown status bar, the same size, the gap between
--- the two bars (or 2) above it.
+-- Where the stack would put it the first time: above the upper shown status
+-- bar, its size, the gap between the two bars (or 2) above it. Stored as its
+-- own centre and size from then on.
 local function Containers()
     local shown = {}
     for _, name in ipairs(CONTAINERS) do
@@ -297,22 +315,43 @@ local function Containers()
     return shown
 end
 
+local function SeedCastPlace(db)
+    local stack = Containers()
+    local top = stack[1]
+    local ux, uy = UIParent:GetCenter()
+    if not (top and ux) then
+        db.castX, db.castY, db.castWidth, db.castHeight = db.castX or 0, db.castY or -400,
+            db.castWidth or 600, db.castHeight or 17
+        return
+    end
+    local r = top:GetEffectiveScale() / UIParent:GetEffectiveScale()   -- its units in UIParent's
+    local gap = DEFAULT_GAP * r
+    if stack[2] then gap = math.max(0, (stack[1]:GetBottom() - stack[2]:GetTop()) * r) end
+    local cx = top:GetCenter() * r
+    local w, h = top:GetWidth() * r, top:GetHeight() * r
+    local bottom = top:GetTop() * r + gap
+    db.castX = math.floor(cx - ux + 0.5)
+    db.castY = math.floor(bottom + h / 2 - uy + 0.5)
+    db.castWidth = math.floor(w + 0.5)
+    db.castHeight = math.floor(h + 0.5)
+end
+
 local function PlaceBar()
     local db = DB()
-    local stack = Containers()
-    local top = stack[1] or _G[CONTAINERS[1]]
-    if not top then return end
-    local gap = DEFAULT_GAP
-    if stack[2] then gap = math.max(0, (stack[2 - 1]:GetBottom() or 0) - (stack[2]:GetTop() or 0)) end
-    local w, h = top:GetWidth(), top:GetHeight()
-    if (db.castHeight or 0) > 0 then h = db.castHeight end
-    bar:SetScale(top:GetEffectiveScale() / UIParent:GetEffectiveScale())
+    if not (db.castX and db.castY and db.castWidth and db.castHeight) or db.castHeight <= 0 then
+        SeedCastPlace(db)
+    end
+    bar:SetScale(1)
     bar:ClearAllPoints()
-    bar:SetPoint("BOTTOM", top, "TOP", db.castX or 0, gap + (db.castY or 0))
-    bar:SetSize(w, h)
-    bar:SetFrameStrata(top:GetFrameStrata())
-    bar:SetFrameLevel(top:GetFrameLevel() + 5)
+    bar:SetPoint("CENTER", UIParent, "CENTER", db.castX, db.castY)
+    bar:SetSize(math.max(8, db.castWidth), math.max(4, db.castHeight))
 end
+
+function addon:ResetCastBarPlace()
+    local db = DB()
+    db.castX, db.castY, db.castWidth, db.castHeight = nil, nil, nil, nil
+end
+
 
 -- ---------------------------------------------------------------------------
 -- Blizzard's cast bar: faded out while ours is on (its own fades and shows
@@ -384,6 +423,19 @@ local function KeepText(text, i)
     end)
 end
 
+-- The text nudged from the game's own anchor (kept the first time) by x, y.
+local function NudgeText(text, x, y)
+    if not text.xpieAnchor then
+        text.xpieAnchor = {}
+        for n = 1, text:GetNumPoints() do text.xpieAnchor[n] = { text:GetPoint(n) } end
+    end
+    if #text.xpieAnchor == 0 then return end
+    text:ClearAllPoints()
+    for _, p in ipairs(text.xpieAnchor) do
+        text:SetPoint(p[1], p[2], p[3], (p[4] or 0) + x, (p[5] or 0) + y)
+    end
+end
+
 local function ApplyTexts()
     local db = DB()
     for i, name in ipairs(CONTAINERS) do
@@ -395,11 +447,37 @@ local function ApplyTexts()
                     if text then
                         KeepText(text, i)
                         StyleFont(text, db["bar" .. i .. "Font"])
+                        NudgeText(text, db["bar" .. i .. "TextX"] or 0, db["bar" .. i .. "TextY"] or 0)
                         if db["alwaysText" .. i] then text:Show() end
                     end
                 end
             end
         end
+    end
+end
+
+-- The stack's layer: both status bars and the cast bar at one strata (the
+-- game's own kept, to put back).
+local gameStrata = {}
+local function ApplyStrata()
+    local db = DB()
+    local want = db.strata ~= "game" and db.strata or nil
+    for _, name in ipairs(CONTAINERS) do
+        local c = _G[name]
+        if c then
+            if want then
+                if not gameStrata[c] then gameStrata[c] = c:GetFrameStrata() end
+                if c:GetFrameStrata() ~= want then c:SetFrameStrata(want) end
+            elseif gameStrata[c] then
+                c:SetFrameStrata(gameStrata[c])
+                gameStrata[c] = nil
+            end
+        end
+    end
+    if bar then
+        local first = _G[CONTAINERS[1]]
+        bar:SetFrameStrata(want or (first and first:GetFrameStrata()) or "MEDIUM")
+        bar:SetFrameLevel(first and first:GetFrameLevel() + 5 or 10)
     end
 end
 
@@ -421,6 +499,7 @@ function addon:ApplyBarStack()
         bar:Hide()
     end
     FadeNative()
+    ApplyStrata()
     ApplyTexts()
 end
 
@@ -493,43 +572,73 @@ local function Field(key, extra)
     return o
 end
 
+local function TextOffset(page, xKey, yKey)
+    page:Slider(Field(xKey, { label = "Text X Offset", icon = "Ability_Rogue_Sprint", min = -200, max = 200, step = 1, format = "%d",
+        description = "Moves the text left or right. The arrows step 1." }))
+    page:Slider(Field(yKey, { label = "Text Y Offset", icon = "Spell_Magic_FeatherFall", min = -40, max = 40, step = 1, format = "%d",
+        description = "Moves the text up or down. The arrows step 1." }))
+end
+
+-- The screen's half-size, for X/Y and width ranges in the screen's units.
+local function HalfScreen() return math.floor(UIParent:GetWidth() / 2), math.floor(UIParent:GetHeight() / 2) end
+
 local function CastBarSection(page)
     page:Header("Cast Bar")
     page:Checkbox(Field("castBar", { label = "Cast Bar On The Stack", icon = "Spell_Holy_MagicalSentry",
-        description = "Our own cast bar on top of the two status bars, their width: always shown with its background, filling with the game's cast bar art while you cast, the spell's name and time left inside the bar." }))
+        description = "Our own cast bar: always shown (solid black when idle), filling with the game's cast bar art while you cast, the spell's name and time left inside the bar. It starts where the stack would put it, above the status bars at their size." }))
     -- size
-    page:Slider(Field("castHeight", { label = "Height", icon = "Spell_Nature_Earthquake", min = 0, max = 40, step = 1, format = "%d",
-        description = "0: the status bars' height, so the three match. Its width is always theirs." }))
+    page:Slider(Field("castWidth", { label = "Width", icon = "Ability_Warrior_Charge", min = 20, max = 2000, step = 1, format = "%d px",
+        range = function() local w = HalfScreen(); return 20, w * 2 end,
+        description = "The bar's width in pixels. The arrows step 1." }))
+    page:Slider(Field("castHeight", { label = "Height", icon = "Spell_Nature_Earthquake", min = 4, max = 60, step = 1, format = "%d px",
+        description = "The bar's height in pixels. The status bars are 17 high unless you've changed them." }))
     -- position
-    page:Slider(Field("castX", { label = "X Offset", icon = "Ability_Rogue_Sprint", min = -400, max = 400, step = 1, format = "%d",
-        description = "Left or right of its docked place over the status bars. The arrows step 1." }))
-    page:Slider(Field("castY", { label = "Y Offset", icon = "Spell_Magic_FeatherFall", min = -200, max = 200, step = 1, format = "%d",
-        description = "Up or down from its docked place (the gap between the status bars, above the upper one). The arrows step 1." }))
+    page:Slider(Field("castX", { label = "X", icon = "Ability_Rogue_Sprint", min = -1000, max = 1000, step = 1, format = "%d",
+        range = function() local w = HalfScreen(); return -w, w end,
+        description = "The bar's centre, left or right of the screen's centre. The arrows step 1." }))
+    page:Slider(Field("castY", { label = "Y", icon = "Spell_Magic_FeatherFall", min = -1000, max = 1000, step = 1, format = "%d",
+        range = function() local _, h = HalfScreen(); return -h, h end,
+        description = "The bar's centre, above or below the screen's centre. The arrows step 1." }))
+    page:Button("Back Above The Status Bars", function()
+        addon:ResetCastBarPlace()
+        Changed()
+    end)
     -- the rest
+    page:Slider(Field("castBg", { label = "Background Opacity", icon = "Spell_Shadow_Twilight", min = 0, max = 100, step = 1, format = "%d%%",
+        description = "The solid black background behind the bar." }))
     page:Checkbox(Field("hideBlizzard", { label = "Hide Blizzard's Cast Bar", icon = "Ability_Hunter_EagleEye",
         description = "Fades the game's own cast bar out while ours is on. Off: both show." }))
-    page:Slider(Field("castCap", { label = "End Cap Width", icon = "INV_Misc_Gear_01", min = 2, max = 60, step = 1, format = "%d",
-        description = "How much of the cast bar art's ends is kept unstretched, in the art's pixels. Raise it until the ends look like the game's cast bar." }))
+    TextOffset(page, "castTextX", "castTextY")
     FontControls(page, "castFont")
 end
 
--- Status bar i (Edit Mode's Status Bar 1 or 2; its size and place live with
--- the other tweaks, XpieuiTweaks.lua).
+-- Status bar i (Edit Mode's Status Bar 1 or 2; its size and place are kept
+-- with the other tweaks, XpieuiTweaks.lua).
 local function StatusBarSection(page, i, title)
     local function Bar() return XpieUIDB.tweaks.statusBars[i] end
+    local function Ratio()   -- the screen's units in the bar's
+        local c = _G[CONTAINERS[i]]
+        local mine = c and c:GetEffectiveScale() or 0
+        return mine > 0 and UIParent:GetEffectiveScale() / mine or 1
+    end
     page:Header(title)
     -- size
     page:Checkbox({
         label = "Custom Size", icon = "Trade_Engineering",
         description = "This bar at the width and height below, with the game's own art. Off: Edit Mode's size.",
         get = function() return Bar().custom end,
-        set = function(value) Bar().custom = value and true or false; Changed() end,
+        set = function(value)
+            if value and not Bar().widthPx then Bar().widthPx = addon:GetStatusBarWidth(i) end
+            Bar().custom = value and true or false
+            Changed()
+        end,
     })
     page:Slider({
-        label = "Width", icon = "Ability_Warrior_Charge", min = 10, max = 130, step = 1, format = "%d%%",
-        description = "Of the full-width bar, as Edit Mode counts it (Edit Mode: 50 to 130% in 5% steps). Under 50% the bar has 10 segments instead of 20. Used while Custom Size is on.",
-        get = function() return (addon:GetStatusBarSize(i)) end,
-        set = function(value) Bar().width = value; Changed() end,
+        label = "Width", icon = "Ability_Warrior_Charge", min = 20, max = 2000, step = 1, format = "%d px",
+        range = function() return 20, math.floor(UIParent:GetWidth() * Ratio()) end,
+        description = "The bar's width in pixels; the arrows step 1. Under half the full bar it has 10 segments instead of 20. Used while Custom Size is on.",
+        get = function() return addon:GetStatusBarWidth(i) end,
+        set = function(value) Bar().widthPx = value; Changed() end,
     })
     page:Slider({
         label = "Height", icon = "Spell_Nature_Earthquake", min = 4, max = 40, step = 1, format = "%d px",
@@ -540,46 +649,59 @@ local function StatusBarSection(page, i, title)
     -- position
     page:Checkbox({
         label = "Custom Position", icon = "Ability_Rogue_Sprint",
-        description = "This bar placed by the X and Y below, 1 pixel at a time, instead of by Edit Mode (which can't drag it while this is on). Starts where the bar is now. Off: back to Edit Mode's place. The cast bar follows the bars.",
+        description = "This bar placed by its own X and Y from the screen's centre, 1 pixel at a time, instead of by Edit Mode (which can't drag it while this is on). Starts where the bar is now. Off: back to Edit Mode's place.",
         get = function() return Bar().pos end,
         set = function(value)
-            if value and not (Bar().x and Bar().y) then Bar().x, Bar().y = addon:GetStatusBarPosition(i) end
+            if value and not (Bar().posAnchor == "center" and Bar().x and Bar().y) then
+                Bar().x, Bar().y = addon:GetStatusBarPosition(i)
+                Bar().posAnchor = "center"
+            end
             Bar().pos = value and true or false
             Changed()
         end,
     })
+    local function SetXY(x, y)
+        local cx, cy = addon:GetStatusBarPosition(i)
+        Bar().x, Bar().y, Bar().posAnchor = x or cx, y or cy, "center"
+        Changed()
+    end
     page:Slider({
         label = "X", icon = "Ability_Rogue_Sprint", min = -1000, max = 1000, step = 1, format = "%d",
-        range = function() local half = addon:GetStatusBarRange(i); return -half, half end,
+        range = function() local w = addon:GetStatusBarRange(i); return -w, w end,
         description = "The bar's centre, left or right of the screen's centre. The arrows step 1. Used while Custom Position is on.",
         get = function() return (addon:GetStatusBarPosition(i)) end,
-        set = function(value)
-            if not Bar().y then Bar().y = select(2, addon:GetStatusBarPosition(i)) end
-            Bar().x = value
-            Changed()
-        end,
+        set = function(value) SetXY(value, nil) end,
     })
     page:Slider({
-        label = "Y", icon = "Spell_Magic_FeatherFall", min = 0, max = 1000, step = 1, format = "%d",
-        range = function() local _, tall = addon:GetStatusBarRange(i); return 0, tall end,
-        description = "The bar's bottom, up from the screen's bottom. The arrows step 1. Used while Custom Position is on.",
+        label = "Y", icon = "Spell_Magic_FeatherFall", min = -1000, max = 1000, step = 1, format = "%d",
+        range = function() local _, h = addon:GetStatusBarRange(i); return -h, h end,
+        description = "The bar's centre, above or below the screen's centre. The arrows step 1. Used while Custom Position is on.",
         get = function() return select(2, addon:GetStatusBarPosition(i)) end,
-        set = function(value)
-            if not Bar().x then Bar().x = (addon:GetStatusBarPosition(i)) end
-            Bar().y = value
-            Changed()
-        end,
+        set = function(value) SetXY(nil, value) end,
     })
     -- the rest
     page:Checkbox(Field("alwaysText" .. i, { label = "Always Show Text", icon = "INV_Misc_Note_01",
-        description = "This bar's text (\"XP: 4,929 / 6,500\") shown all the time, not only under the mouse." }))
+        description = "This bar's text shown all the time, not only under the mouse." }))
+    TextOffset(page, "bar" .. i .. "TextX", "bar" .. i .. "TextY")
     FontControls(page, "bar" .. i .. "Font")
 end
 
+local LAYERS = {
+    { key = "game", label = "The Game's" },
+    { key = "LOW", label = "Low" },
+    { key = "MEDIUM", label = "Medium" },
+    { key = "HIGH", label = "High" },
+    { key = "DIALOG", label = "Dialog" },
+}
+
 function addon:BuildBarStackTab(page)
     page:Tab("Bar Stack", { columns = 1 })
-    page:Note("The bars in the middle of the screen, top to bottom: our cast bar, then Edit Mode's Status Bar 1 and 2. The game decides what each status bar shows (XP and reputation now; another bar at max level or while tracking something else).")
+    page:Note("The bars in the middle of the screen, top to bottom: our cast bar, the XP bar and the reputation bar. Each is placed on its own from the screen's centre. The game decides what each status bar shows (Status Bar 2 is XP and Status Bar 1 reputation now; at max level or while tracking something else they change).")
+    page:Header("Layer")
+    page:Dropdown(Field("strata", { label = "Stack Layer", icon = "INV_Misc_Book_09",
+        description = "The layer of all three bars. Above a background panel's layer puts them in front of it (a panel on Medium: pick High). The Game's: their own layer.",
+        values = function() return LAYERS end }))
     CastBarSection(page)
-    StatusBarSection(page, 1, "XP Bar (Status Bar 1)")
-    StatusBarSection(page, 2, "Reputation Bar (Status Bar 2)")
+    StatusBarSection(page, 2, "XP Bar (Status Bar 2)")
+    StatusBarSection(page, 1, "Reputation Bar (Status Bar 1)")
 end
