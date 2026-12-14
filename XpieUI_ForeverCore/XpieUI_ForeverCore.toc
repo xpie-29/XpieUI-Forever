@@ -4,7 +4,7 @@
 ## Author: Xpie
 ## Version: 0.13.0
 ## Dependencies: XpieUI
-## OptionalDeps: ForeverCore, TweaksForever
+## OptionalDeps: ForeverCore, TweaksForever, ShortestPathForever
 # The Forever addons load first (OptionalDeps and alphabetical); their frames
 # are built later, at login.
 ## IconTexture: Interface\Icons\Trade_Engineering
@@ -15,3 +15,4 @@
 # addon (its tab), each running only while its addon is loaded.
 ForeverCore.lua
 TweaksForever.lua
+ShortestPath.lua

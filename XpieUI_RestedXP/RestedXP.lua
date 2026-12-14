@@ -76,6 +76,7 @@ local plugin = core:RegisterPlugin("restedxp", {
         listOpacity = 80,    -- step list box background, %
         listBorder  = 100,   -- step list box border, %
         goldArrow   = true,  -- gold waypoint arrow (XpieUI style)
+        keepOpen    = true,  -- closing the guide hides its window instead (Shortest Path keeps following)
         panel       = PANEL_DEFAULTS,   -- deep-copied into the saved settings
     },
 })
@@ -1150,8 +1151,45 @@ local function HookRestedXP()
     if current and current.UpdateText then hooksecurefunc(current, "UpdateText", StepsChanged) end
 end
 
+-- ---------------------------------------------------------------------------
+-- Closing Hides The Window: RestedXP's toggle (its minimap button, /rxp,
+-- the map button) turns the guide off (profile.showEnabled), and Shortest
+-- Path Forever stops following a guide that's off. Wrapped (RestedXP isn't
+-- secure code) so closing uses RestedXP's own Hide Window
+-- (profile.hideGuideWindow, the same as its option) instead: the window
+-- goes, the guide and its arrow keep running; the same toggle brings it
+-- back. Only RXP.settings.ToggleActive is wrapped: places that kept their
+-- own copy of it (the V2 window's close button, its menu) work as before.
+-- ---------------------------------------------------------------------------
+local toggleWrapped = false
+local function SetWindowHidden(rxp, hidden)
+    local profile = rxp.settings.profile
+    profile.hideGuideWindow = hidden
+    if rxp.RXPFrame then rxp.RXPFrame:SetShown(not hidden) end
+    if rxp.v2 and rxp.v2.events and rxp.v2.events.Trigger then
+        rxp.v2.events:Trigger("GuideWindowRefresh", "visibility", not hidden and profile.showEnabled ~= false)
+    end
+end
+
+local function WrapToggle()
+    local rxp = RXP()
+    local settings = rxp and rxp.settings
+    if toggleWrapped or not (settings and type(settings.ToggleActive) == "function") then return end
+    toggleWrapped = true
+    local toggle = settings.ToggleActive
+    settings.ToggleActive = function(...)
+        local profile = settings.profile
+        if core:IsPluginRunning(plugin) and plugin.db.keepOpen and profile and profile.showEnabled ~= false then
+            SetWindowHidden(rxp, not profile.hideGuideWindow)
+            return
+        end
+        return toggle(...)
+    end
+end
+
 function plugin:Apply()
     local window = Window()
+    core:SafeCall(WrapToggle)
     if not window then return end
     HookRestedXP()
     ApplySteps()
@@ -1229,6 +1267,7 @@ function plugin:BuildSettings(page)
     page:Note("XpieUI: RestedXP's guide window in Blizzard's native style: native panel, section headers, a tooltip-style step list and a Zygor-style scrollbar. Original: RestedXP's own look. Only RestedXP's standard window is styled; its V2 (beta) window keeps its own look.")
 
     page:Checkbox({ key = "goldArrow", label = "Gold Waypoint Arrow", icon = "Ability_Marksmanship", description = "Draw RestedXP's waypoint arrow as the XpieUI gold arrowhead (the same one as the Zygor module), with its text in Blizzard's font. Off keeps RestedXP's arrow." })
+    page:Checkbox({ key = "keepOpen", label = "Closing Hides The Window", icon = "INV_Misc_Spyglass_02", description = "Closing RestedXP (its minimap button, /rxp, the map button) hides its window with RestedXP's own Hide Window instead of turning the guide off, so Shortest Path Forever keeps following it (it stops when the guide is off). The same button brings the window back. Off: closing turns the guide off." })
 
     page:Header("Step List")
     page:Slider({ key = "listOpacity", label = "List Background", icon = "INV_Fabric_Linen_01", description = "How solid the step list's tooltip-style box is.", min = 0, max = 100, step = 5, format = "%d%%" })

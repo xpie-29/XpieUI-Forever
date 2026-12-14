@@ -58,6 +58,8 @@ The General page of `/xui` has three more tabs for the game's own HUD:
 | `/xui arrowdebug` | Report Zygor arrow state changes in chat (troubleshooting) |
 | `/xui icons` | List settings icons this client hasn't got |
 | `/xui fishinglog` | Check the Fishing module can see The Fishing Log's window (testing) |
+| `/xui follow zygor` / `rxp` | Shortest Path Forever: follow Zygor's / RestedXP's guide on or off (the "Follow Zygor" / "Follow RXP" macros; Make Macros on the ForeverCore page's Shortest Path tab) |
+| `/xui forever` | List the Forever box under the quest list (testing) |
 | `/xui rangestrip` | Check the ForeverCore module can see Tweaks Forever's range strip, with the art's sizes (testing) |
 | `/xui questxp` | Check Tweaks Forever's quest XP overlay and the status bars' layers (testing) |
 | `/xui swing` | List the swing timers' sizes and texts (testing) |
