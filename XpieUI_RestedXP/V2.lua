@@ -206,12 +206,42 @@ local function StyleWindow(gw)
     end
 end
 
+-- The step list's scrollbar (RestedXP's blue V2 art): greyed, as the
+-- standard window's (#666666), its track clear.
+local SCROLL_GREY = 0x66 / 255
+local function StyleScrollBar(scroll)
+    local bar = scroll and scroll.scrollbar
+    if not bar then return end
+    local on = ns.V2Style()
+    local parts = { bar.ThumbTexture, bar.ScrollUpButton and bar.ScrollUpButton.Normal,
+                    bar.ScrollDownButton and bar.ScrollDownButton.Normal }
+    for _, t in ipairs(parts) do
+        if on then
+            t:SetDesaturated(true)
+            t:SetVertexColor(SCROLL_GREY, SCROLL_GREY, SCROLL_GREY, 1)
+        end
+        -- off: RestedXP's own UpdateSubTheme puts its colours back
+    end
+    if on and scroll.scrollbg then scroll.scrollbg:SetAlpha(0) elseif scroll.scrollbg then scroll.scrollbg:SetAlpha(1) end
+end
+
 local hookedWindow
 local function HookWindow(gw)
     if hookedWindow == gw then return end
     hookedWindow = gw
     if gw.UpdateSubTheme then
         hooksecurefunc(gw, "UpdateSubTheme", function(self) core:SafeCall(StyleWindow, self) end)
+    end
+    -- the guide's name, gold each time RestedXP sets it
+    if gw.SetTitle then
+        hooksecurefunc(gw, "SetTitle", function(self)
+            if ns.V2Style() and self.guideName then self.guideName:SetTextColor(unpack(GOLD)) end
+        end)
+    end
+    local scroll = gw.guideSteps and gw.guideSteps.scroll
+    if scroll and scroll.UpdateSubTheme then
+        hooksecurefunc(scroll, "UpdateSubTheme", function(self) core:SafeCall(StyleScrollBar, self) end)
+        StyleScrollBar(scroll)
     end
     if gw.guideStepsFrame then
         gw.guideStepsFrame:HookScript("OnShow", function() if listBox then listBox:SetActive(ns.V2Style()) end end)
