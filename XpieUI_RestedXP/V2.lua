@@ -129,6 +129,17 @@ local function StyleButtons(gw, on)
         end
         -- off: RestedXP's own art comes back with its next theme update
     end
+    if close and not close.xpieToggle then
+        -- RestedXP gave it its toggle when the window was built; this looks
+        -- the toggle up when clicked, so the Closing Hides The Window
+        -- option (RestedXP.lua) applies to it too.
+        close.xpieToggle = true
+        close:SetScript("OnClick", function(...)
+            local rxp = RXP()
+            local toggle = rxp and rxp.settings and rxp.settings.ToggleActive
+            if toggle then return toggle(...) end
+        end)
+    end
     if close then
         if on then
             if not saved.close then
