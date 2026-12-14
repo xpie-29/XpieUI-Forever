@@ -57,6 +57,7 @@ local plugin = core:RegisterPlugin("zygor", {
         listBorder  = 100,  -- step list box border, %
         tabGlow   = 25,     -- gold glow on the selected / hovered guide tab, %
         hideWindow = false, -- the guide window kept open but unseen (Shortest Path Forever follows it)
+        keepOpen   = true,  -- closing the window fades it instead (Shortest Path keeps following)
         panel     = PANEL_DEFAULTS,   -- deep-copied into the saved settings
         -- prevArrowSkin: the Zygor arrow skin to restore when goldArrow is off
     },
@@ -1040,6 +1041,49 @@ local function ApplyHideWindow(frame, on)
     end
 end
 
+-- Close Fades The Window: Zygor's ways of closing its window (the X, its
+-- key, its minimap / broker button, /zygor) fade it instead (Hide Guide
+-- Window on), so Shortest Path Forever keeps following the guide; the same
+-- ways of opening it bring it back. Zygor's own functions are wrapped (it
+-- isn't secure code): ZGV:ToggleFrame and ZGV:SetVisible (key, buttons,
+-- slash), and the X's ZGV.Frame.CloseButton_OnClick (it hides the frame
+-- itself). Off: they're Zygor's own again.
+local closeWrapped = false
+local function KeepOpen() return core:IsPluginRunning(plugin) and plugin.db.keepOpen end
+
+local function Fade(on)
+    if plugin.db.hideWindow == on then return end
+    plugin.db.hideWindow = on
+    core:SettingsChanged()
+end
+
+local function WrapClose(ZGV, frame)
+    if closeWrapped then return end
+    closeWrapped = true
+    local toggle, setVisible = ZGV.ToggleFrame, ZGV.SetVisible
+    ZGV.ToggleFrame = function(self, ...)
+        if KeepOpen() and frame:IsShown() then
+            Fade(not plugin.db.hideWindow)
+            return
+        end
+        return toggle(self, ...)
+    end
+    ZGV.SetVisible = function(self, info, onoff, ...)
+        if KeepOpen() and frame:IsShown() then
+            if onoff then Fade(false) else Fade(true) end
+            return
+        end
+        return setVisible(self, info, onoff, ...)
+    end
+    local close = frame.CloseButton_OnClick
+    if type(close) == "function" then
+        frame.CloseButton_OnClick = function(...)
+            if KeepOpen() then Fade(true) return end
+            return close(...)
+        end
+    end
+end
+
 function plugin:Apply()
     local ZGV = _G.ZGV
     if not ZGV then return end
@@ -1121,6 +1165,7 @@ function plugin:Apply()
     if ns.ApplyMapButton then core:SafeCall(ns.ApplyMapButton) end
     -- Hide Guide Window.
     core:SafeCall(ApplyHideWindow, frame, self.db.hideWindow)
+    core:SafeCall(WrapClose, ZGV, frame)
 end
 
 -- Shared with GuideMenu.lua.
@@ -1267,6 +1312,7 @@ function plugin:BuildSettings(page)
 
     page:Header("Window")
     page:Checkbox({ key = "hideWindow", label = "Hide Guide Window", icon = "Ability_Hunter_EagleEye", description = "The guide window kept open but unseen (and not clickable), so Shortest Path Forever keeps following the guide: with its Follow Zygor guides on, its tracker shows the steps instead (Shortest Path only follows while Zygor's window is open, so don't close it with Zygor's own button or key). Off: the window is back." })
+    page:Checkbox({ key = "keepOpen", label = "Closing Fades The Window", icon = "INV_Misc_Spyglass_02", description = "Closing Zygor's window (its X, its key, its minimap button, /zygor) fades it out instead (Hide Guide Window on), so Shortest Path Forever keeps following the guide; opening it the same ways brings it back. Off: closing closes it, and Shortest Path stops following." })
 
     page:Tab("Panel")
     page:PanelStyle(function() return plugin.db.panel end, PANEL_DEFAULTS)
