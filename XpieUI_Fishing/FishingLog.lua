@@ -42,6 +42,8 @@ local plugin = core:RegisterPlugin("fishinglog", {
         simpleIcon  = true,
         frenzyGlow  = true,
         mapButtons  = true,        -- the world map's Frenzies / Pools buttons as red buttons
+        mapX        = 0,           -- the map buttons moved from The Fishing Log's place
+        mapY        = 0,
         actionBar   = true,        -- the bottom row as an action bar
         barSize     = 28,          -- its buttons, px (The Fishing Log's are 26)
     },
@@ -359,7 +361,6 @@ local function RedButton(theirs)
     local ours = mapButtons[theirs]
     if ours then return ours end
     ours = CreateFrame("Button", nil, theirs:GetParent(), "UIPanelButtonTemplate")
-    ours:SetAllPoints(theirs)
     ours:SetFrameLevel(theirs:GetFrameLevel() + 2)
     ours:SetText(theirs:GetText() or "")
     ours:SetScript("OnClick", function() theirs:Click() end)
@@ -392,6 +393,10 @@ local function StyleMapButtons()
     for _, theirs in ipairs({ box.frenzy, box.pools }) do
         if on then
             local ours = RedButton(theirs)
+            -- where theirs is, moved by Map Buttons X / Y (both together)
+            ours:ClearAllPoints()
+            ours:SetSize(theirs:GetSize())
+            ours:SetPoint("CENTER", theirs, "CENTER", DB().mapX or 0, DB().mapY or 0)
             ours:SetText(theirs:GetText() or "")
             ours:Show()
             theirs:SetAlpha(0)
@@ -478,4 +483,8 @@ function plugin:BuildSettings(page)
     page:Header("World Map")
     page:Checkbox({ key = "mapButtons", label = "Red Map Buttons", icon = "INV_Misc_Map_01",
         description = "The Fishing Log's Frenzies and Pools buttons on the world map as the game's red buttons. They work as before: click to turn the marks on or off, right-drag to move them." })
+    page:Slider({ key = "mapX", label = "Map Buttons X", icon = "Ability_Rogue_Sprint", min = -800, max = 800, step = 1, format = "%d",
+        description = "Moves both map buttons left (-) or right (+) from where The Fishing Log puts them. They stay inside the map. The arrows step 1." })
+    page:Slider({ key = "mapY", label = "Map Buttons Y", icon = "Spell_Magic_FeatherFall", min = -600, max = 600, step = 1, format = "%d",
+        description = "Moves both map buttons down (-) or up (+) from where The Fishing Log puts them. The arrows step 1." })
 end
