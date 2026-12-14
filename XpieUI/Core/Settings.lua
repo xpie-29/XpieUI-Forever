@@ -143,6 +143,7 @@ local function BuildMainPage()
     BuildTweaksTab(page)
     addon:BuildActionBarsTab(page)
     addon:BuildBarStackTab(page)
+    addon:BuildChatTab(page)
     page:Finish()
     return page
 end

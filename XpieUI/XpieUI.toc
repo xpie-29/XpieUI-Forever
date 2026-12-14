@@ -18,6 +18,7 @@ Core\Core.lua
 Core\XpieuiTweaks.lua
 Core\ActionBars.lua
 Core\BarStack.lua
+Core\Chat.lua
 Core\AddonBar.lua
 Core\Plugins.lua
 Core\AddonPanels.lua
