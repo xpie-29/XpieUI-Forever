@@ -46,7 +46,7 @@
 -- Load order: "RXPGuides" loads first (OptionalDeps and alphabetical), so
 -- OnTargetLoaded runs at this module's ADDON_LOADED, with the window built.
 
-local addonName = ...
+local addonName, ns = ...
 local core = XpieUI
 
 local TARGET = "RXPGuides"
@@ -1019,7 +1019,7 @@ local function StyleMini(widget)
     if not (m and frame and title) then return end
     local rxp = RXP()
     local ui = rxp and rxp.ui and rxp.ui.v2
-    local xpie = XpieStyle()
+    local xpie = XpieStyle() or (ns.V2Style and ns.V2Style()) or false
 
     if xpie then
         m.styled = true
@@ -1187,9 +1187,14 @@ local function WrapToggle()
     end
 end
 
+-- Shared with V2.lua (RestedXP's V2 window).
+ns.plugin, ns.core, ns.RXP, ns.V2 = plugin, core, RXP, V2
+ns.ListStyle, ns.PANEL_DEFAULTS, ns.GEAR, ns.STEP_COLOR = ListStyle, PANEL_DEFAULTS, GEAR, STEP_COLOR
+
 function plugin:Apply()
     local window = Window()
     core:SafeCall(WrapToggle)
+    if ns.ApplyV2 then core:SafeCall(ns.ApplyV2) end
     if not window then return end
     HookRestedXP()
     ApplySteps()
@@ -1247,7 +1252,7 @@ end
 
 function plugin:GetStatus()
     if self.targetLoaded and V2() then
-        return "|cffffd200RestedXP's V2 (beta) window isn't styled|r"
+        return nil
     end
 end
 
