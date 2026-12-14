@@ -8,6 +8,9 @@
 --     achievement ring, just the icon in a thin dark edge.
 --   * Frenzy Glow: off hides the orange glow The Fishing Log puts around the
 --     window while the water is in a feeding frenzy (the banner stays).
+--   * Action Bar Look: the bottom row of buttons as an action bar.
+--   * Red Map Buttons: the world map's Frenzies / Pools buttons as the
+--     game's red buttons, with no box behind them.
 -- Nothing else of The Fishing Log is changed.
 --
 -- The Fishing Log internals used (checked against 1.3.1, Rework/Board.lua):
@@ -39,6 +42,8 @@ local plugin = core:RegisterPlugin("fishinglog", {
         simpleIcon  = true,
         frenzyGlow  = true,
         mapButtons  = true,        -- the world map's Frenzies / Pools buttons as red buttons
+        actionBar   = true,        -- the bottom row as an action bar
+        barSize     = 28,          -- its buttons, px (The Fishing Log's are 26)
     },
 })
 
@@ -153,6 +158,144 @@ local function Style()
     fill:SetColorTexture(r or 0, g or 0, b or 0, (db.bgOpacity or 80) / 100)
 end
 
+-- ---------------------------------------------------------------------------
+-- The bottom row as an action bar
+-- ---------------------------------------------------------------------------
+-- The board's buttons (Cast, Lure, Food: The Fishing Log's secure buttons;
+-- Gear, Journal, Volume, Stop, Share: its icon buttons; 26px with the old
+-- quickslot edge, in two groups) as one centred row of action buttons: the
+-- slot, icon frame, mask, mouseover and pressed art read off the game's
+-- ActionButton1, action bar 1's border and dividers round the row (core
+-- CreateBarArt). Laid out after each of The Fishing Log's updates (it only
+-- updates out of combat: the secure buttons can't move in combat).
+local ROW = { "cast", "lure", "food", "pole", "journal", "volume", "stop", "share" }
+local ROW_GAP = 2           -- Edit Mode's default padding between action buttons
+local TFL_SIZE = 26         -- The Fishing Log's
+local ICON_FRAME = "UI-HUD-ActionBar-IconFrame"
+local barArt
+
+local ART
+local function ActionArt()
+    if ART then return ART end
+    local function A(tex) return tex and tex.GetAtlas and tex:GetAtlas() or nil end
+    local b = _G.ActionButton1
+    local a = {
+        normal = A(b and b:GetNormalTexture()), pushed = A(b and b:GetPushedTexture()),
+        lit = A(b and b:GetHighlightTexture()), slot = A(b and b.SlotBackground), mask = A(b and b.IconMask),
+    }
+    local NAMES = { normal = ICON_FRAME, pushed = ICON_FRAME .. "-Down", lit = ICON_FRAME .. "-Mouseover",
+        slot = ICON_FRAME .. "-Background", mask = ICON_FRAME .. "-Mask" }
+    for key, name in pairs(NAMES) do
+        if not (a[key] and core.Kit.HasAtlas(a[key])) then a[key] = core.Kit.HasAtlas(name) and name or nil end
+    end
+    ART = a
+    return a
+end
+
+local function IconOf(b) return b.icon or (b.GetNormalTexture and b:GetNormalTexture()) end
+
+local function ButtonArt(b, on)
+    local art = ActionArt()
+    local x = b.xuiArt
+    if on and not x then
+        x = { faded = {} }
+        -- its quickslot edges (OVERLAY), to fade
+        for _, r in ipairs({ b:GetRegions() }) do
+            if r:GetObjectType() == "Texture" and r:GetDrawLayer() == "OVERLAY" and r ~= IconOf(b) then
+                x.faded[#x.faded + 1] = { r, r:GetAlpha() }
+            end
+        end
+        x.slot = b:CreateTexture(nil, "BACKGROUND", nil, -2)
+        x.slot:SetAllPoints(b)
+        if art.slot then x.slot:SetAtlas(art.slot) else x.slot:SetColorTexture(0, 0, 0, 0.6) end
+        local function Frame(layer, sub, atlas)
+            if not atlas then return end
+            local t = b:CreateTexture(nil, layer, nil, sub)
+            t:SetAtlas(atlas)
+            t:SetPoint("TOPLEFT", b, "TOPLEFT")
+            t:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", b:GetWidth() / 45, 0)   -- Blizzard's 46x45 on a 45 button
+            return t
+        end
+        x.border = Frame("OVERLAY", 2, art.normal)
+        x.pushed = Frame("OVERLAY", 3, art.pushed)
+        x.lit = Frame("HIGHLIGHT", 0, art.lit)
+        if x.pushed then x.pushed:Hide() end
+        if art.mask and b.CreateMaskTexture then
+            x.mask = b:CreateMaskTexture()
+            x.mask:SetAtlas(art.mask)
+            x.mask:SetAllPoints(b)
+        end
+        b:HookScript("OnMouseDown", function() if x.on and x.pushed then x.pushed:Show() end end)
+        b:HookScript("OnMouseUp", function() if x.pushed then x.pushed:Hide() end end)
+        -- The Fishing Log sets the secure buttons' icon again on each update
+        if b.SetNormalTexture then
+            hooksecurefunc(b, "SetNormalTexture", function(self)
+                local icon = IconOf(self)
+                if x.on and x.mask and icon and icon.AddMaskTexture then
+                    pcall(icon.RemoveMaskTexture, icon, x.mask)
+                    icon:AddMaskTexture(x.mask)
+                end
+            end)
+        end
+        b.xuiArt = x
+    end
+    if not x then return end
+    x.on = on
+    for _, t in ipairs({ x.slot, x.border, x.lit }) do if t then t:SetShown(on) end end
+    if not on and x.pushed then x.pushed:Hide() end
+    for _, f in ipairs(x.faded) do f[1]:SetAlpha(on and 0 or f[2]) end
+    local hl, pu = b:GetHighlightTexture(), b:GetPushedTexture()
+    if hl then hl:SetAlpha(on and 0 or 1) end
+    if pu then pu:SetAlpha(on and 0 or 1) end
+    local icon = IconOf(b)
+    if icon and x.mask and icon.AddMaskTexture then
+        if on and not x.masked then icon:AddMaskTexture(x.mask); x.masked = true
+        elseif not on and x.masked then icon:RemoveMaskTexture(x.mask); x.masked = false end
+    end
+end
+
+local barOn = false
+local function StyleBar(f)
+    if InCombatLockdown() or not f.actRule then return end
+    local db = DB()
+    local on = Running() and db.actionBar and true or false
+    if not on and not barOn then return end
+    local size = on and (db.barSize or 28) or TFL_SIZE
+    local list = {}
+    for _, key in ipairs(ROW) do
+        local b = f[key]
+        if b then
+            ButtonArt(b, on)
+            b:SetSize(size, size)
+            if b:IsShown() then list[#list + 1] = b end
+        end
+    end
+    if on then
+        -- one row, centred under the board's last rule
+        local width = #list * size + (#list - 1) * ROW_GAP
+        local x0 = math.floor(((f.actRule:GetWidth() or 276) - width) / 2 + 0.5)
+        for i, b in ipairs(list) do
+            b:ClearAllPoints()
+            if i == 1 then b:SetPoint("TOPLEFT", f.actRule, "BOTTOMLEFT", x0, -7)
+            else b:SetPoint("LEFT", list[i - 1], "RIGHT", ROW_GAP, 0) end
+            b.tflX, b.tflY = nil, nil     -- The Fishing Log places them again if we stop
+        end
+        barArt = barArt or (core.CreateBarArt and core:CreateBarArt(f))
+        if barArt then barArt:Layout(list) end
+    else
+        if barArt then barArt:Hide() end
+        -- The Fishing Log's own places back on its next update
+        f.actionsY = nil
+        for _, b in ipairs(list) do b.tflX, b.tflY = nil, nil end
+        local mf = _G.TheFishingLog
+        local B = mf and mf.Rework and mf.Rework.Board
+        barOn = false
+        if B and B.Update then B:Update() end
+        return
+    end
+    barOn = on
+end
+
 -- The board is built the first time it opens, and laid out on each update:
 -- styled then (cheap: a few setters).
 local hooked = false
@@ -162,7 +305,11 @@ local function Hook()
     local B = mf and mf.Rework and mf.Rework.Board
     if not (B and B.Update) then return end
     hooked = true
-    hooksecurefunc(B, "Update", function() core:SafeCall(Style) end)
+    hooksecurefunc(B, "Update", function()
+        core:SafeCall(Style)
+        local f = Board()
+        if f then core:SafeCall(StyleBar, f) end
+    end)
 end
 
 function plugin:OnLogin()
@@ -173,6 +320,8 @@ end
 function plugin:Apply()
     Hook()
     Style()
+    local f = Board()
+    if f then core:SafeCall(StyleBar, f) end
 end
 
 -- ---------------------------------------------------------------------------
@@ -217,6 +366,18 @@ local function StyleMapButtons()
     local box = MapBox()
     if not box then return end
     local on = Running() and DB().mapButtons
+    -- the box's own tooltip background and edge: only our buttons show
+    if box.SetBackdropColor then
+        if on and not box.xuiBackdrop then
+            box.xuiBackdrop = { { box:GetBackdropColor() }, { box:GetBackdropBorderColor() } }
+            box:SetBackdropColor(0, 0, 0, 0)
+            box:SetBackdropBorderColor(0, 0, 0, 0)
+        elseif not on and box.xuiBackdrop then
+            box:SetBackdropColor(unpack(box.xuiBackdrop[1]))
+            box:SetBackdropBorderColor(unpack(box.xuiBackdrop[2]))
+            box.xuiBackdrop = nil
+        end
+    end
     for _, theirs in ipairs({ box.frenzy, box.pools }) do
         if on then
             local ours = RedButton(theirs)
@@ -297,6 +458,11 @@ function plugin:BuildSettings(page)
         description = "The fishing icon at the window's top left without its gold achievement ring: just the icon in a thin dark edge." })
     page:Checkbox({ key = "frenzyGlow", label = "Frenzy Glow", icon = "Spell_Fire_Fire",
         description = "The orange glow The Fishing Log puts around the window while the water is in a feeding frenzy. Off: no glow (the frenzy banner inside the window stays)." })
+
+    page:Checkbox({ key = "actionBar", label = "Action Bar Look", icon = "INV_Misc_Spyglass_02",
+        description = "The buttons along the window's bottom (Cast, Lure, Food, Gear, Journal, Volume, Stop, Share) as an action bar: the game's action button art on each, one centred row, action bar 1's border round it. They work as before." })
+    page:Slider({ key = "barSize", label = "Action Button Size", icon = "Trade_Engineering", min = 22, max = 30, step = 1, format = "%d px",
+        description = "The buttons' size (The Fishing Log's own are 26). The arrows step 1." })
 
     page:Header("World Map")
     page:Checkbox({ key = "mapButtons", label = "Red Map Buttons", icon = "INV_Misc_Map_01",
