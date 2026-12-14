@@ -27,7 +27,7 @@ addon.ACTION_BARS = {
     { name = "MultiBar7",           number = 8 },
 }
 
-local BAR_DEFAULTS = { art = false, artOpacity = 100, mini = false, iconSize = 64, artPad = 0, scale = 100 }
+local BAR_DEFAULTS = { art = false, artOpacity = 100, mini = false, iconSize = 64, iconBlend = false, artPad = 0, scale = 100 }
 
 -- One bar's settings (XpieUIDB.tweaks.bars[name]), filled with defaults.
 function addon:ActionBarConfig(name)
@@ -116,7 +116,7 @@ end
 
 local function Hidden(region) return region and { region, region:GetAlpha() } end
 
-local function MiniOn(button, pitch, vertical, iconSize)
+local function MiniOn(button, pitch, vertical, iconSize, iconBlend)
     local m = mini[button]
     if not m then
         m = {}
@@ -145,7 +145,7 @@ local function MiniOn(button, pitch, vertical, iconSize)
         for _, region in ipairs({ normal, pushedTex, button.SlotArt, button.SlotBackground }) do
             if region then m.saved.fades[#m.saved.fades + 1] = Hidden(region) end
         end
-        if icon then m.saved.icon = Points(icon); m.saved.texCoord = { icon:GetTexCoord() } end
+        if icon then m.saved.icon = Points(icon); m.saved.texCoord = { icon:GetTexCoord() }; m.saved.blend = icon:GetBlendMode() end
         if button.cooldown then m.saved.cooldown = Points(button.cooldown) end
         local hl = button.GetHighlightTexture and button:GetHighlightTexture()
         if hl then m.saved.highlight = { hl, Points(hl) } end
@@ -196,6 +196,9 @@ local function MiniOn(button, pitch, vertical, iconSize)
         else
             icon:SetTexCoord(lo, 1 - lo, lo - cut, 1 - lo + cut)
         end
+        -- Blend Icons: added onto the frame's dark middle, so the icon's
+        -- black shows the frame through and only the picture stays
+        icon:SetBlendMode(iconBlend and "ADD" or (m.saved.blend or "BLEND"))
         if button.IconMask and icon.RemoveMaskTexture and not m.unmasked then
             icon:RemoveMaskTexture(button.IconMask)
             m.unmasked = true
@@ -217,6 +220,7 @@ local function MiniOff(button)
     local icon = button.icon or button.Icon
     if icon and s.icon then PutPoints(icon, s.icon) end
     if icon and s.texCoord then icon:SetTexCoord(unpack(s.texCoord)) end
+    if icon and s.blend then icon:SetBlendMode(s.blend) end
     if icon and m.unmasked and button.IconMask and icon.AddMaskTexture then
         icon:AddMaskTexture(button.IconMask)
         m.unmasked = nil
@@ -334,7 +338,7 @@ function addon:ApplyMiniBar(bar, on, cfg)
         end
     end
     for _, button in ipairs(buttons) do
-        if on then addon:SafeCall(MiniOn, button, pitch, vertical, cfg.iconSize) else addon:SafeCall(MiniOff, button) end
+        if on then addon:SafeCall(MiniOn, button, pitch, vertical, cfg.iconSize, cfg.iconBlend) else addon:SafeCall(MiniOff, button) end
     end
     addon:SafeCall(MiniPanel, bar, on and cfg.art, cfg.artOpacity, cfg.artPad)
 end
@@ -398,6 +402,10 @@ function addon:BuildActionBarsTab(page)
                 description = "Mini Menu Look: how wide the icon is, of the button's frame (it's cut a little taller than wide, like the frame's dark middle). Lower keeps the bronze edge clear.",
                 get = function() return Cfg().iconSize end,
                 set = function(value) Cfg().iconSize = value; Changed() end })
+            page:Checkbox({ label = "Blend Icons", icon = "Spell_Holy_MagicalSentry",
+                description = "Mini Menu Look: each icon's black background goes see-through, so only the picture shows on the button, like the micro menu's. The icons come out a little brighter and lighter.",
+                get = function() return Cfg().iconBlend end,
+                set = function(value) Cfg().iconBlend = value and true or false; Changed() end })
             page:Slider({ label = "Bar Art Padding", icon = "Trade_Engineering", min = -20, max = 20, step = 1, format = "%d",
                 description = "Mini Menu Look: the panel's edge out (+) from or in (-) towards the buttons, from the micro menu's own margin. The arrows step 1.",
                 get = function() return Cfg().artPad end,
