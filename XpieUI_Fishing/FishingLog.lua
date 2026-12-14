@@ -38,6 +38,7 @@ local plugin = core:RegisterPlugin("fishinglog", {
         bgOpacity   = 80,          -- %
         simpleIcon  = true,
         frenzyGlow  = true,
+        mapButtons  = true,        -- the world map's Frenzies / Pools buttons as red buttons
     },
 })
 
@@ -174,6 +175,83 @@ function plugin:Apply()
     Style()
 end
 
+-- ---------------------------------------------------------------------------
+-- The world map's Frenzies / Pools buttons as the game's red buttons
+-- ---------------------------------------------------------------------------
+-- The Fishing Log puts a small box on the world map (on its ScrollContainer)
+-- with two of its own flat buttons, .frenzy and .pools (MF:CreateButton,
+-- Widgets.lua; built in MF:RefreshMapLayerControls, MapPins.lua). Ours, a
+-- UIPanelButtonTemplate each, lie over them: a click is theirs (Click()),
+-- their text is copied over, a right-drag moves the box as theirs does.
+-- Theirs fade out (alpha 0, mouse off) while ours show.
+local mapButtons = {}       -- [theirs] = ours
+
+local function MapBox()
+    local map = _G.WorldMapFrame
+    local viewport = map and (map.ScrollContainer or map)
+    if not viewport then return end
+    for _, child in ipairs({ viewport:GetChildren() }) do
+        if child.frenzy and child.pools then return child end
+    end
+end
+
+local function RedButton(theirs)
+    local ours = mapButtons[theirs]
+    if ours then return ours end
+    ours = CreateFrame("Button", nil, theirs:GetParent(), "UIPanelButtonTemplate")
+    ours:SetAllPoints(theirs)
+    ours:SetFrameLevel(theirs:GetFrameLevel() + 2)
+    ours:SetText(theirs:GetText() or "")
+    ours:SetScript("OnClick", function() theirs:Click() end)
+    ours:RegisterForDrag("RightButton")
+    ours:SetScript("OnDragStart", function() local s = theirs:GetScript("OnDragStart"); if s then s(theirs) end end)
+    ours:SetScript("OnDragStop", function() local s = theirs:GetScript("OnDragStop"); if s then s(theirs) end end)
+    ours:SetScript("OnEnter", function() local s = theirs:GetScript("OnEnter"); if s then s(theirs) end end)
+    ours:SetScript("OnLeave", function() local s = theirs:GetScript("OnLeave"); if s then s(theirs) end end)
+    hooksecurefunc(theirs, "SetText", function(_, text) ours:SetText(text or "") end)
+    mapButtons[theirs] = ours
+    return ours
+end
+
+local function StyleMapButtons()
+    local box = MapBox()
+    if not box then return end
+    local on = Running() and DB().mapButtons
+    for _, theirs in ipairs({ box.frenzy, box.pools }) do
+        if on then
+            local ours = RedButton(theirs)
+            ours:SetText(theirs:GetText() or "")
+            ours:Show()
+            theirs:SetAlpha(0)
+            theirs:EnableMouse(false)
+        elseif mapButtons[theirs] then
+            mapButtons[theirs]:Hide()
+            theirs:SetAlpha(1)
+            theirs:EnableMouse(true)
+        end
+    end
+end
+
+local mapHooked = false
+local function HookMap()
+    local mf = _G.TheFishingLog
+    if mapHooked or not (mf and mf.RefreshMapLayerControls) then return end
+    mapHooked = true
+    hooksecurefunc(mf, "RefreshMapLayerControls", function() core:SafeCall(StyleMapButtons) end)
+end
+
+-- On top of the window's Apply and OnLogin above.
+local applyWindow, loginWindow = plugin.Apply, plugin.OnLogin
+function plugin:Apply()
+    applyWindow(self)
+    HookMap()
+    core:SafeCall(StyleMapButtons)
+end
+function plugin:OnLogin()
+    loginWindow(self)
+    HookMap()
+end
+
 -- What the module sees (testing).
 core:RegisterCommand("fishinglog", function()
     local mf = _G.TheFishingLog
@@ -219,4 +297,8 @@ function plugin:BuildSettings(page)
         description = "The fishing icon at the window's top left without its gold achievement ring: just the icon in a thin dark edge." })
     page:Checkbox({ key = "frenzyGlow", label = "Frenzy Glow", icon = "Spell_Fire_Fire",
         description = "The orange glow The Fishing Log puts around the window while the water is in a feeding frenzy. Off: no glow (the frenzy banner inside the window stays)." })
+
+    page:Header("World Map")
+    page:Checkbox({ key = "mapButtons", label = "Red Map Buttons", icon = "INV_Misc_Map_01",
+        description = "The Fishing Log's Frenzies and Pools buttons on the world map as the game's red buttons. They work as before: click to turn the marks on or off, right-drag to move them." })
 end
