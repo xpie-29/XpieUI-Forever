@@ -86,24 +86,23 @@ local BUTTONS = {
     "QuickJoinToastButton", "TextToSpeechButton",
 }
 
-local hidden = {}       -- [button] = was it shown when we hid it
-local buttonHooked = {}
+-- Hidden by moving them under a frame that's never shown: the game can show
+-- them as it likes (chat fading, voice turning on) and they stay out of
+-- sight, with nothing of ours running when it does (no OnShow hook hiding
+-- them again, which can bounce back and forth with the game's own code).
+local hider = CreateFrame("Frame")
+hider:Hide()
+local hidden = {}       -- [button] = its own parent
 
 local function HideButton(button, on)
     if not button then return end
-    if not buttonHooked[button] then
-        buttonHooked[button] = true
-        -- the game shows them again (chat fading, voice turning on)
-        button:HookScript("OnShow", function(b)
-            local db = DB()
-            if db and db.hideButtons then b:Hide() end
-        end)
-    end
     if on then
-        if hidden[button] == nil then hidden[button] = button:IsShown() end
-        button:Hide()
-    elseif hidden[button] ~= nil then
-        if hidden[button] then button:Show() end
+        if not hidden[button] then
+            hidden[button] = button:GetParent() or UIParent
+            button:SetParent(hider)
+        end
+    elseif hidden[button] then
+        button:SetParent(hidden[button])
         hidden[button] = nil
     end
 end
