@@ -154,4 +154,4 @@ Two layouts, "XpieUI" and "XpieUI Gamepad". The guide should ship the export str
   - Q/E strafe, A/D turn; mouse 4 map, mouse 5 autorun; B all bags.
   - `;` Questie Journey.
   - Ctrl-1..5 for action buttons 6-10; Alt-1..5 and Shift-1..5 for bar 2.
-- **Macros:** Go Fishing (`/xui fish`), ForeverFish Cast and Lure, Attack (mouseover Hunter's Mark and pet attack).
+- **Macros:** ForeverFish Cast and Lure, Attack (mouseover Hunter's Mark and pet attack).

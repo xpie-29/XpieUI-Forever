@@ -1,18 +1,14 @@
 ## Interface: 16001
 ## Title: XpieUI: Fishing
-## Notes: One fishing system from Forever Fishing and The Fishing Log, in the game's own style, started and stopped by the Go Fishing macro. Works with either addon alone or both.
+## Notes: The Fishing Log's fishing window in the game's own style: frame style, background colour and opacity, a plain icon frame, frenzy glow on or off. Needs The Fishing Log.
 ## Author: Xpie
 ## Version: 0.13.0
 ## Dependencies: XpieUI
-## OptionalDeps: ForeverFishing, TheFishingLog
-# Both load first (OptionalDeps and alphabetical): their addon tables exist
-# when this module's files run; their windows are built later, at login.
+## OptionalDeps: TheFishingLog
+# The Fishing Log loads first: its addon table exists when this file runs;
+# its window is built later, the first time it opens.
 ## IconTexture: Interface\Icons\Trade_Fishing
 ## Category-enUS: User Interface
 ## Group: XpieUI
 
-# The Go Fishing hub, then one file per fishing addon (each its own plugin
-# and settings page, running only when its addon is loaded).
-GoFishing.lua
-ForeverFishing.lua
 FishingLog.lua

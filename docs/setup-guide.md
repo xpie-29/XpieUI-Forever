@@ -215,7 +215,6 @@ Back in `/xui` > Quest Windows > Spoken:
 ## Part 9: Keybinds and macros (optional)
 
 - `;` opens Questie's Journey.
-- The **Go Fishing** macro: `/xui fish`.
 
 ---
 
