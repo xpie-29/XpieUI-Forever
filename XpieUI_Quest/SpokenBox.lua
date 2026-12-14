@@ -38,8 +38,36 @@ local SCROLL_LEAD = 0.2
 local SCROLL_EDGE = 0.85
 local TOP_OFFSET = -60       -- below the top edge of the screen
 
-local box, face, header, label, scroll, child, text
+local TOP_ROOM = PAD + FACE + GAP   -- above the text: the face, header and controls
+local MIN_W, MAX_W = 240, 1000
+local MIN_H, MAX_H = TOP_ROOM + 30 + PAD, 700
+
+local box, face, header, label, scroll, child, text, grip
 local Place                 -- below: puts the box where it belongs
+local Layout
+local previewing = false    -- unlocked with no line: shown with a sample so it can be placed and sized
+
+-- The size set by dragging the corner (nil: the old way, 340 wide, as tall
+-- as the line up to MAX_TEXT). Kept as set: lines longer than the box scroll.
+local function Width() return plugin.db.spokenBoxW or WIDTH end
+local function FixedHeight() return plugin.db.spokenBoxH end
+
+local function SizeContents()
+    local w = Width()
+    box:SetWidth(w)
+    local left = face and (PAD + FACE + GAP) or PAD
+    header:SetWidth(math.max(20, w - left - ROW_ROOM))
+    label:SetWidth(math.max(20, w - left - PAD))
+    child:SetWidth(w - 2 * PAD)
+    text:SetWidth(w - 2 * PAD)
+end
+
+-- Its top centre against the screen's.
+local function SavePosition()
+    local x = (box:GetLeft() + box:GetRight()) / 2 - UIParent:GetWidth() / 2
+    local y = box:GetTop() - UIParent:GetHeight()
+    plugin.db.spokenBoxPos = { x = x, y = y }
+end
 local line                  -- { clip, paragraphs, map, span, lit, neighbor, cutP, cutByte, full }
 local fading = nil          -- seconds into the fade-out
 local elapsedSince = 0
@@ -115,16 +143,58 @@ local function Build()
     end)
     box:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
-        local x = (self:GetLeft() + self:GetRight()) / 2 - UIParent:GetWidth() / 2
-        local y = self:GetTop() - UIParent:GetHeight()
-        plugin.db.spokenBoxPos = { x = x, y = y }
+        SavePosition()
         Place()
     end)
+
+    -- Sizing: the corner grip (Lock Spoken Box off). Width and height are
+    -- kept as set; a longer line scrolls inside.
+    box:SetResizable(true)
+    if box.SetResizeBounds then
+        box:SetResizeBounds(MIN_W, MIN_H, MAX_W, MAX_H)
+    elseif box.SetMinResize then
+        box:SetMinResize(MIN_W, MIN_H); box:SetMaxResize(MAX_W, MAX_H)
+    end
+    grip = CreateFrame("Button", nil, box)
+    grip:SetSize(16, 16)
+    grip:SetPoint("BOTTOMRIGHT", -3, 3)
+    grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    grip:SetScript("OnMouseDown", function()
+        if plugin.db.spokenBoxLocked then return end
+        box.sizing = true
+        box:StartSizing("BOTTOMRIGHT")
+    end)
+    grip:SetScript("OnMouseUp", function()
+        if not box.sizing then return end
+        box.sizing = nil
+        box:StopMovingOrSizing()
+        plugin.db.spokenBoxW = math.floor(box:GetWidth() + 0.5)
+        plugin.db.spokenBoxH = math.floor(box:GetHeight() + 0.5)
+        SavePosition()
+        Place()
+        Layout()
+    end)
+    box:SetScript("OnSizeChanged", function()
+        if not box.sizing then return end
+        -- live while dragging: the text follows the width, the view the height
+        local w = box:GetWidth()
+        local left = face and (PAD + FACE + GAP) or PAD
+        header:SetWidth(math.max(20, w - left - ROW_ROOM))
+        label:SetWidth(math.max(20, w - left - PAD))
+        child:SetWidth(w - 2 * PAD)
+        text:SetWidth(w - 2 * PAD)
+        scroll:SetHeight(math.max(1, box:GetHeight() - TOP_ROOM - PAD))
+        child:SetHeight(math.max(1, math.ceil(text:GetStringHeight() or 0)))
+    end)
+    SizeContents()
 end
 
 -- Where the box goes: its saved spot, or the top centre of the screen
 function Place()
     if not box then return end
+    if box.sizing then return end
     local pos = plugin.db.spokenBoxPos
     box:ClearAllPoints()
     if pos then
@@ -132,9 +202,50 @@ function Place()
     else
         box:SetPoint("TOP", UIParent, "TOP", 0, TOP_OFFSET)
     end
-    box:EnableMouse(not plugin.db.spokenBoxLocked)
+    local unlocked = not plugin.db.spokenBoxLocked
+    box:EnableMouse(unlocked)
+    grip:SetShown(unlocked)
 end
-plugin.PlaceSpokenBox = function() Place() end
+
+-- Unlocked with no line: show the box with a sample, so it can be moved
+-- and sized; locking (or a line coming) ends that.
+local settingsHooked = false
+local function Preview()
+    -- only while XpieUI's settings window is open
+    local settings = _G.XpieUISettingsFrame
+    if settings and not settingsHooked then
+        settingsHooked = true
+        settings:HookScript("OnShow", function() plugin.PlaceSpokenBox() end)
+        settings:HookScript("OnHide", function() plugin.PlaceSpokenBox() end)
+    end
+    local want = not plugin.db.spokenBoxLocked and plugin.db.spoken ~= false
+        and settings and settings:IsShown()
+        and plugin.SpokenAvailable and plugin:SpokenAvailable()
+    if want and not line then
+        if not box then Build() end
+        previewing = true
+        header:SetText("Spoken Box")
+        label:SetText("Unlocked: drag to move, the corner to resize")
+        if face then pcall(face.SetSpeaker, face, nil) end
+        line = nil
+        text:SetText("Lines no quest window shows are read here, with the words highlighted. "
+            .. "Lock Spoken Box in XpieUI's Quest Windows settings when it's where you want it: "
+            .. "its place and size then stay as set, and longer lines scroll inside it.")
+        Layout(true)
+        Place()
+        box:SetAlpha(1)
+        box:Show()
+    elseif previewing then
+        previewing = false
+        if not line then box:Hide() end
+    end
+end
+
+plugin.PlaceSpokenBox = function()
+    if box then SizeContents() end
+    Place()
+    Preview()
+end
 
 local function SetSpeaker(present)
     if not face then return end
@@ -151,19 +262,21 @@ end
 -- ---------------------------------------------------------------------------
 -- The line's text, marked
 -- ---------------------------------------------------------------------------
-local function Layout()
-    text:SetText(line.full)
+-- sample: the preview's text is already set (no line).
+function Layout(sample)
+    if not sample and line then text:SetText(line.full) end
     local height = math.ceil(text:GetStringHeight() or 0)
     child:SetHeight(math.max(1, height))
-    local view = math.min(height, MAX_TEXT)
+    local fixed = FixedHeight()
+    local view = fixed and math.max(1, fixed - TOP_ROOM - PAD) or math.min(height, MAX_TEXT)
     scroll:SetHeight(math.max(1, view))
     scroll:SetVerticalScroll(0)
-    box:SetHeight(PAD + FACE + GAP + view + PAD)
-    line.height = height
+    box:SetHeight(fixed or (TOP_ROOM + view + PAD))
+    if line then line.height = height end
 end
 
 local function ScrollToWord(word)
-    if not (word and word.first and line.height and line.height > MAX_TEXT) then return end
+    if not (word and word.first and line.height and line.height > (scroll:GetHeight() or MAX_TEXT)) then return end
     local y = line.height * (word.first / math.max(1, #line.full))
     local view = scroll:GetHeight() or 0
     local current = scroll:GetVerticalScroll() or 0
@@ -198,8 +311,10 @@ local function Finish()
     box:Hide()
     box:SetAlpha(1)
     fading, line = nil, nil
+    previewing = false
     if plugin.RefreshSpokenRows then plugin.RefreshSpokenRows() end
     if plugin.UpdateSpokenWords then plugin.UpdateSpokenWords() end
+    Preview()
 end
 
 local function FadeOut()
@@ -258,6 +373,7 @@ local function ShowLine(clip, narrated)
     if full == "" and not narrated then return false end
     if not box then Build() end
 
+    previewing = false
     line = { clip = clip, full = full, force = true, narrated = narrated }
     local marks = plugin.SpokenMarks and plugin.SpokenMarks()
     local spoken = Api()

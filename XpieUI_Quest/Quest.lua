@@ -42,7 +42,8 @@ local plugin = core:RegisterPlugin("quest", {
         spokenLight = "ffffff",   -- Parchment Highlight: white: Spoken's deep red
         spokenDark  = "ffd100",   -- Dark Highlight: Spoken's gold
         spokenBoxLocked = false,  -- Lock Spoken Box; spokenBoxPos = { x, y } once dragged (its top centre
-                                  -- against the screen's; absent = top centre)
+                                  -- against the screen's; absent = top centre); spokenBoxW/H once sized
+                                  -- by its corner (absent = 340 wide, as tall as the line)
         -- cameraBaseline: the player's own camera settings, saved at each clean
         -- logout, to put right a crash mid-conversation
         -- (CameraRecovery.lua)
@@ -191,9 +192,10 @@ function plugin:BuildSettings(page)
             description = "Spoken's controls (Play/Stop, Previous, Next and Report) sit at the top of the quest, gossip and book windows, and the words being read are highlighted in the window's own text. Spoken's own player and subtitles stay hidden while a window is open. Off: Spoken works exactly as it does on its own." })
         page:Note("For every other line (zone lore, bosses, books and chatter), choose the XpieUI narrator style in Spoken's settings: those lines then show in XpieUI's small box at the top of the screen, with the words highlighted. Lines a quest, gossip or book window shows stay in that window.")
         page:Checkbox({ key = "spokenBoxLocked", label = "Lock Spoken Box", icon = "INV_Misc_Key_03",
-            description = "Off: drag the small box with the left mouse button (while a line is showing) to put it anywhere. On: it stays put and clicks pass through it, except on its buttons." })
-        page:Button("Reset Spoken Box Position", function()
+            description = "Off: the small box shows while this window is open (and while a line is read): drag it with the left mouse button to put it anywhere, and drag its bottom-right corner to size it. Its size then stays as set, whatever the line; longer lines scroll inside it. On: it stays put at that place and size, and clicks pass through it, except on its buttons." })
+        page:Button("Reset Spoken Box Position And Size", function()
             plugin.db.spokenBoxPos = nil
+            plugin.db.spokenBoxW, plugin.db.spokenBoxH = nil, nil
             if plugin.PlaceSpokenBox then plugin.PlaceSpokenBox() end
         end)
         local swatches = {
