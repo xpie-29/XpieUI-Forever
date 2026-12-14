@@ -56,6 +56,7 @@ local plugin = core:RegisterPlugin("zygor", {
         listOpacity = 80,   -- step list box background, %
         listBorder  = 100,  -- step list box border, %
         tabGlow   = 25,     -- gold glow on the selected / hovered guide tab, %
+        hideWindow = false, -- the guide window kept open but unseen (Shortest Path Forever follows it)
         panel     = PANEL_DEFAULTS,   -- deep-copied into the saved settings
         -- prevArrowSkin: the Zygor arrow skin to restore when goldArrow is off
     },
@@ -968,6 +969,77 @@ local TITLE_RIGHT = 7 + 20 + 6
 local frameHooked = false
 local stripped = false
 
+-- ---------------------------------------------------------------------------
+-- Hide Guide Window: the window stays open (shown) but unseen: its master
+-- frame at alpha 0 (kept there when Zygor fades it) and every frame in it
+-- deaf to the mouse, so nothing invisible catches a click. Not hidden:
+-- Shortest Path Forever follows Zygor's steps only while the window is
+-- shown (ZGV.Frame:IsShown()), and Zygor's OnHide saves the viewer as
+-- closed (enable_viewer). Its mouse goes off again after each redraw (new
+-- step frames). Never in combat.
+-- ---------------------------------------------------------------------------
+local hideState = { on = false, alpha = nil, mouse = {}, hooked = false }
+local settingAlpha = false
+
+local function MasterOf(frame) return (_G.ZGV and _G.ZGV.MasterFrame) or frame:GetParent() or frame end
+
+local function EachFrame(f, fn)
+    fn(f)
+    for _, child in ipairs({ f:GetChildren() }) do EachFrame(child, fn) end
+end
+
+local function MuteMouse(master)
+    if InCombatLockdown() then return end
+    EachFrame(master, function(f)
+        local mouse = f:IsMouseEnabled()
+        local wheel = f.IsMouseWheelEnabled and f:IsMouseWheelEnabled()
+        if mouse or wheel then
+            if hideState.mouse[f] == nil then hideState.mouse[f] = { mouse, wheel } end
+            f:EnableMouse(false)
+            if f.EnableMouseWheel then f:EnableMouseWheel(false) end
+        end
+    end)
+end
+
+local function ApplyHideWindow(frame, on)
+    local master = MasterOf(frame)
+    if not hideState.hooked then
+        hideState.hooked = true
+        hooksecurefunc(master, "SetAlpha", function(self, alpha)
+            if settingAlpha or not hideState.on then return end
+            hideState.alpha = alpha
+            settingAlpha = true
+            self:SetAlpha(0)
+            settingAlpha = false
+        end)
+        if _G.ZGV.UpdateFrame then
+            hooksecurefunc(_G.ZGV, "UpdateFrame", function()
+                if hideState.on then core:SafeCall(MuteMouse, master) end
+            end)
+        end
+    end
+    if on then
+        if not hideState.on then
+            hideState.on = true
+            hideState.alpha = master:GetAlpha()
+            settingAlpha = true
+            master:SetAlpha(0)
+            settingAlpha = false
+        end
+        MuteMouse(master)
+    elseif hideState.on and not InCombatLockdown() then
+        hideState.on = false
+        settingAlpha = true
+        master:SetAlpha(hideState.alpha or 1)
+        settingAlpha = false
+        for f, was in pairs(hideState.mouse) do
+            f:EnableMouse(was[1] and true or false)
+            if f.EnableMouseWheel then f:EnableMouseWheel(was[2] and true or false) end
+        end
+        wipe(hideState.mouse)
+    end
+end
+
 function plugin:Apply()
     local ZGV = _G.ZGV
     if not ZGV then return end
@@ -1020,7 +1092,7 @@ function plugin:Apply()
     if titleBar then self.panel:SetHeaderAnchor(titleBar) end
     self.panel:SetTitleInsets(TITLE_LEFT, TITLE_RIGHT)
     self.panel:SetStyle(self.db.panel)
-    self.panel:SetActive(XpieStyle())
+    self.panel:SetActive(XpieStyle() and not self.db.hideWindow)
 
     if frame.Controls then ApplyTitleButtons(frame.Controls) end
     ApplyGoldGlyphs(frame.Controls)
@@ -1038,7 +1110,7 @@ function plugin:Apply()
         self.listBox:Attach(scroll)
         self.listBox:SetLevelOffset(1)
         self.listBox:SetStyle(ListStyle())
-        self.listBox:SetActive(XpieStyle())
+        self.listBox:SetActive(XpieStyle() and not self.db.hideWindow)
     end
 
     -- Zygor's guide menu (GuideMenu.lua in this module).
@@ -1047,6 +1119,8 @@ function plugin:Apply()
     if ns.ApplyGearFinder then core:SafeCall(ns.ApplyGearFinder) end
     -- Zygor's world map button (MapButton.lua).
     if ns.ApplyMapButton then core:SafeCall(ns.ApplyMapButton) end
+    -- Hide Guide Window.
+    core:SafeCall(ApplyHideWindow, frame, self.db.hideWindow)
 end
 
 -- Shared with GuideMenu.lua.
@@ -1190,6 +1264,9 @@ function plugin:BuildSettings(page)
     page:Header("Step List")
     page:Slider({ key = "listOpacity", label = "List Background", icon = "INV_Fabric_Linen_01", description = "How solid the step list's tooltip-style box is.", min = 0, max = 100, step = 5, format = "%d%%" })
     page:Slider({ key = "listBorder", label = "List Border", icon = "INV_Shield_06", description = "How visible the step list box's tooltip border is.", min = 0, max = 100, step = 5, format = "%d%%" })
+
+    page:Header("Window")
+    page:Checkbox({ key = "hideWindow", label = "Hide Guide Window", icon = "Ability_Hunter_EagleEye", description = "The guide window kept open but unseen (and not clickable), so Shortest Path Forever keeps following the guide: with its Follow Zygor guides on, its tracker shows the steps instead (Shortest Path only follows while Zygor's window is open, so don't close it with Zygor's own button or key). Off: the window is back." })
 
     page:Tab("Panel")
     page:PanelStyle(function() return plugin.db.panel end, PANEL_DEFAULTS)

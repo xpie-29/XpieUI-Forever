@@ -52,6 +52,7 @@ local plugin = core:RegisterPlugin("questie", {
         forever        = false,      -- ForeverCore's tracker in its own box under the list (ForeverTracker.lua)
         foreverTitle   = "Tracking", -- that box's header text
         foreverGap     = 6,          -- between the quest list's background and that box's header
+        foreverMax     = 250,        -- the Forever box's most height (its sections scroll inside)
     },
 })
 ns.plugin = plugin
@@ -422,6 +423,13 @@ local function Refresh()
     PlaceZoneNames(outside and QuestMargin() or 0)
     SizeButtons()
     if ns.ForeverSync then ns.ForeverSync() end
+end
+
+-- Questie redrawing its list (a max height changed).
+function ns.UpdateQuestie()
+    if Q.QuestieTracker and Q.QuestieTracker.Update and not InCombatLockdown() then
+        core:SafeCall(Q.QuestieTracker.Update, Q.QuestieTracker)
+    end
 end
 
 -- What ForeverTracker.lua docks under: Questie's frame, our background
