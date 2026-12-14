@@ -63,6 +63,16 @@ local setting = false         -- inside our own backdrop / anchor changes
 
 local function Running() return core:IsPluginRunning(plugin) and base ~= nil end
 
+-- In combat Questie's quest item buttons (secure) are anchored to its
+-- tracker lines, which makes the tracker protected: nothing of ours moves,
+-- sizes or hides its pieces then. That would be blocked, and blamed on
+-- Questie, since our hooks run inside its redraw. Done when combat ends.
+local afterCombat = false
+local function InCombat()
+    if InCombatLockdown() then afterCombat = true return true end
+    return false
+end
+
 -- ---------------------------------------------------------------------------
 -- Our frames
 -- ---------------------------------------------------------------------------
@@ -181,6 +191,7 @@ end
 
 local function PlaceIcons(line)
     if placing or not (line and line.label) or line.mode ~= "quest" then return end
+    if InCombat() then return end
     local db = DB()
     local extra = db.buttonGrow or 0
     local fs = Questie.db.profile.trackerFontSizeQuest or 12
@@ -301,7 +312,7 @@ local function MinButton(tq)
 end
 
 local function Refresh()
-    if not Running() then return end
+    if not Running() or InCombat() then return end
     local db = DB()
     if not holder then MakeFrames() end
 
@@ -454,6 +465,15 @@ local function TryHook()
     RefreshSoon()
     return true
 end
+
+-- What combat held back, laid out once it ends.
+local regen = CreateFrame("Frame")
+regen:RegisterEvent("PLAYER_REGEN_ENABLED")
+regen:SetScript("OnEvent", function()
+    if not afterCombat then return end
+    afterCombat = false
+    if hooked then RefreshSoon() end
+end)
 
 function plugin:OnLogin()
     -- The first test build's padding was 2px tight: settings from it get 2 more.
