@@ -1013,13 +1013,15 @@ local function MiniWidgets()
     return list
 end
 
+local function MiniStyle() return XpieStyle() or (ns.V2Style and ns.V2Style()) or false end
+
 local function StyleMini(widget)
     local m = miniWindows[widget]
     local frame, title = widget.frame, widget.title
     if not (m and frame and title) then return end
     local rxp = RXP()
     local ui = rxp and rxp.ui and rxp.ui.v2
-    local xpie = XpieStyle() or (ns.V2Style and ns.V2Style()) or false
+    local xpie = MiniStyle()
 
     if xpie then
         m.styled = true
@@ -1081,7 +1083,7 @@ end
 
 local function FitMiniWidth(widget)
     local frame, title = widget.frame, widget.title
-    if settingMiniWidth or not (frame and XpieStyle()) then return end
+    if settingMiniWidth or not (frame and MiniStyle()) then return end
     local grid
     if widget.buttonList then   -- Active Items: one row
         grid = CountShown(widget.buttonList) * ICON_STEP + 8
@@ -1105,7 +1107,7 @@ local function ApplyMiniWindows()
             miniWindows[widget] = { box = core:CreatePanel() }
             if widget.UpdateSubTheme then
                 hooksecurefunc(widget, "UpdateSubTheme", function(self)
-                    if XpieStyle() then StyleMini(self) end
+                    if MiniStyle() then StyleMini(self) end
                 end)
             end
             if widget.SetWidth then hooksecurefunc(widget, "SetWidth", FitMiniWidth) end

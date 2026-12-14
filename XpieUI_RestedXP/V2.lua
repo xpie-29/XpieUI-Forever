@@ -163,15 +163,53 @@ local function StyleButtons(gw, on)
             saved.close = nil
         end
     end
-    -- the cog and guide button sit left of the close button
-    if cog and on then
+    -- The header row, evenly spaced: the logo 8 in (smaller, off the edge),
+    -- the name after it, then guide list, gear and close 4 apart at the
+    -- right end. Off: RestedXP's own places (Core.lua's constructor).
+    local select, logo, class, name = gw.guideSelectButton, gw.iconLogo, gw.classIcon, gw.guideName
+    if cog then
         cog:ClearAllPoints()
-        cog:SetPoint("RIGHT", gw.guideNameFrame, "RIGHT", -26, 0)
-    elseif cog then
-        cog:ClearAllPoints()
-        cog:SetPoint("RIGHT", gw.guideNameFrame, "RIGHT", -16, 0)
+        cog:SetPoint("RIGHT", gw.guideNameFrame, "RIGHT", on and -30 or -16, 0)
+    end
+    if select and cog then
+        select:ClearAllPoints()
+        select:SetPoint("RIGHT", cog, "LEFT", on and -4 or -7, 0)
+    end
+    if logo then
+        logo:ClearAllPoints()
+        logo:SetPoint("LEFT", gw.header, "LEFT", on and 8 or 6, 0)
+        logo:SetSize(on and 28 or 34, on and 28 or 34)
+    end
+    if class then class:SetSize(on and 15 or 19, on and 15 or 19) end
+    if name then name:SetPoint("LEFT", gw.guideNameFrame, "LEFT", on and 42 or 46, 0) end
+end
+
+-- The current-step box ("Step 1") clear of our panel: RestedXP puts it 5 off
+-- the window (RXP.v2:SetActiveStepsFrameAnchor), and our panel reaches its
+-- padding past the window's edge. Moved out by the padding plus a gap.
+local STEP_GAP = 4
+local function PlaceStepBox()
+    local rxp = RXP()
+    local v2 = rxp and rxp.v2
+    if not (v2 and ns.V2Style()) then return end
+    local state = v2.state and v2.state.player and rxp.player and v2.state.player[rxp.player.name]
+    local stepFrame = state and state.activeStepFrame
+    local window = v2.GetGuideWindowAnchorFrame and v2:GetGuideWindowAnchorFrame()
+    if not (stepFrame and window) then return end
+    local layout = v2:GetTheme().layout
+    local inset = layout and layout.activeStepFrameInset or {}
+    local l, r = inset.left or 0, inset.right or 0
+    local pad = ((plugin.db.panel and plugin.db.panel.padding) or 6) + STEP_GAP
+    stepFrame:ClearAllPoints()
+    if rxp.settings.profile.anchorOrientation == "bottom" then
+        stepFrame:SetPoint("TOPLEFT", window, "BOTTOMLEFT", l + 3, -5 - pad)
+        stepFrame:SetPoint("TOPRIGHT", window, "BOTTOMRIGHT", -r - 3, -5 - pad)
+    else
+        stepFrame:SetPoint("BOTTOMLEFT", window, "TOPLEFT", l, 3 + pad)
+        stepFrame:SetPoint("BOTTOMRIGHT", window, "TOPRIGHT", -r, 3 + pad)
     end
 end
+ns.PlaceStepBox = PlaceStepBox
 
 local function StyleWindow(gw)
     local rxp = RXP()
@@ -200,6 +238,7 @@ local function StyleWindow(gw)
     panel:SetHeaderAnchor(gw.header)
     local style = CopyTable(plugin.db.panel or ns.PANEL_DEFAULTS)
     style.title = ""
+    style.border = false                    -- no edge round the whole window (the list box has its own)
     panel:SetStyle(style)
     panel:SetActive(on)
 
@@ -256,7 +295,7 @@ local function HookWindow(gw)
 end
 
 -- ---------------------------------------------------------------------------
-local wasOn
+local wasOn, stepHooked
 function ns.ApplyV2()
     local rxp = RXP()
     if not (rxp and rxp.v2) then return end
@@ -270,5 +309,12 @@ function ns.ApplyV2()
     end
     -- the colours changed, or the style went on / off: RestedXP draws again
     if on or wasOn then Retheme() end
+    -- the current-step box: ours each time RestedXP places it, its own back when off
+    if not stepHooked and rxp.v2.SetActiveStepsFrameAnchor then
+        stepHooked = true
+        hooksecurefunc(rxp.v2, "SetActiveStepsFrameAnchor", function() core:SafeCall(PlaceStepBox) end)
+    end
+    if on then core:SafeCall(PlaceStepBox)
+    elseif wasOn and rxp.v2.SetActiveStepsFrameAnchor then core:SafeCall(rxp.v2.SetActiveStepsFrameAnchor, rxp.v2) end
     wasOn = on
 end
