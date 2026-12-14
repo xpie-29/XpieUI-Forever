@@ -99,6 +99,7 @@ local MICRO_W, MICRO_H = 32, 40         -- Blizzard's micro button
 local MICRO_OVERLAP = 5                 -- the micro menu's -5 padding
 local INNER_RATIO = 1.22                -- the micro frame's dark middle: this much taller than wide
 local HOVER_ALPHA = 0.35
+local ICON_TRIM = 0.08                  -- spell icons' built-in border, cut off each edge
 
 local mini = {}      -- [button] = { bg, pushed, glow, saved = {...} }
 
@@ -186,8 +187,15 @@ local function MiniOn(button, pitch, vertical, iconSize)
         icon:ClearAllPoints()
         icon:SetPoint("CENTER")
         icon:SetSize(iw, ih)
-        local cut = (1 - iw / ih) / 2
-        if cut > 0 then icon:SetTexCoord(cut, 1 - cut, 0, 1) else icon:SetTexCoord(0, 1, -cut, 1 + cut) end
+        -- trim the icon art's own bevelled edge (its light top line) on
+        -- every side, then cut what's left to the micro shape
+        local lo, span = ICON_TRIM, 1 - 2 * ICON_TRIM
+        local cut = span * (1 - iw / ih) / 2
+        if cut > 0 then
+            icon:SetTexCoord(lo + cut, 1 - lo - cut, lo, 1 - lo)
+        else
+            icon:SetTexCoord(lo, 1 - lo, lo - cut, 1 - lo + cut)
+        end
         if button.IconMask and icon.RemoveMaskTexture and not m.unmasked then
             icon:RemoveMaskTexture(button.IconMask)
             m.unmasked = true
