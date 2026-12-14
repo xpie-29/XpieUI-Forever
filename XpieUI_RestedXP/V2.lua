@@ -72,7 +72,7 @@ local function BuildTheme()
     }
     t.borderColors = {
         common = { 0.5, 0.5, 0.5, border },             -- the tooltip's grey edge
-        commonEdge = { 0.5, 0.5, 0.5, border },
+        commonEdge = { 0.5, 0.5, 0.5, 0 },              -- the step rows' (and their number badges') edges: none
         inactivePartyTab = { 0.3, 0.3, 0.3, 1 },
         activeStepCheckboxChecked = GOLD,
     }
@@ -184,6 +184,7 @@ local function StyleWindow(gw)
     end
     Shown(gw.banner, not on)
     Shown(gw.footerBackground, not on)
+    Shown(gw.footer, not on)                -- the "RestedXP Guides v..." line
     if on and gw.guideName then gw.guideName:SetTextColor(unpack(GOLD)) end
     StyleButtons(gw, on)
 
