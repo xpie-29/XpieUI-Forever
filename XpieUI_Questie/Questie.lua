@@ -49,6 +49,9 @@ local plugin = core:RegisterPlugin("questie", {
         iconGap        = 2,          -- the first icon left of the quest title
         iconSpacing    = 2,          -- between the icons
         hideExpand     = false,      -- hide the quests' +/- buttons
+        forever        = false,      -- ForeverCore's tracker in its own box under the list (ForeverTracker.lua)
+        foreverTitle   = "Tracking", -- that box's header text
+        foreverGap     = 6,          -- between the quest list's background and that box's header
     },
 })
 ns.plugin = plugin
@@ -76,6 +79,31 @@ end
 -- ---------------------------------------------------------------------------
 -- Our frames
 -- ---------------------------------------------------------------------------
+-- The quest tracker's gold header bar (also the Forever box's, in
+-- ForeverTracker.lua). Like ObjectiveTrackerContainerHeaderTemplate: the gold
+-- art at its own size, overhanging a 260-wide tracker's ends; the middle
+-- stretched here.
+function ns.HeaderBar(parent)
+    local bar = CreateFrame("Frame", nil, parent)
+    bar:SetHeight(32)
+    bar:SetFrameLevel(parent:GetFrameLevel() + 20)
+    bar:EnableMouse(false)
+    local art = bar:CreateTexture(nil, "BACKGROUND")
+    art:SetAtlas(HEADER_ATLAS, false)
+    local info = C_Texture.GetAtlasInfo(HEADER_ATLAS)
+    local overhang = info and info.width and math.max(0, (info.width - TRACKER_WIDTH) / 2) or 0
+    art:SetPoint("LEFT", -overhang, 0)
+    art:SetPoint("RIGHT", overhang, 0)
+    art:SetHeight(info and info.height or 32)
+    bar.art = art
+
+    local text = bar:CreateFontString(nil, "ARTWORK")
+    text:SetFontObject(_G.ObjectiveTrackerHeaderFont or GameFontNormalMed2 or GameFontNormal)
+    text:SetJustifyH("LEFT")
+    text:SetWordWrap(false)
+    return bar, text
+end
+
 local function MakeFrames()
     -- Under Questie's frame (MEDIUM) on its own layer, so the art never
     -- covers its text; a child of it, so it fades and hides with it.
@@ -84,25 +112,7 @@ local function MakeFrames()
     holder:SetFrameLevel(1)
     holder:EnableMouse(false)
 
-    -- Like ObjectiveTrackerContainerHeaderTemplate: the gold art at its own
-    -- size, overhanging a 260-wide tracker's ends; the middle stretched here.
-    header = CreateFrame("Frame", nil, holder)
-    header:SetHeight(32)
-    header:SetFrameLevel(holder:GetFrameLevel() + 20)
-    header:EnableMouse(false)
-    local art = header:CreateTexture(nil, "BACKGROUND")
-    art:SetAtlas(HEADER_ATLAS, false)
-    local info = C_Texture.GetAtlasInfo(HEADER_ATLAS)
-    local overhang = info and info.width and math.max(0, (info.width - TRACKER_WIDTH) / 2) or 0
-    art:SetPoint("LEFT", -overhang, 0)
-    art:SetPoint("RIGHT", overhang, 0)
-    art:SetHeight(info and info.height or 32)
-    header.art = art
-
-    title = header:CreateFontString(nil, "ARTWORK")
-    title:SetFontObject(_G.ObjectiveTrackerHeaderFont or GameFontNormalMed2 or GameFontNormal)
-    title:SetJustifyH("LEFT")
-    title:SetWordWrap(false)
+    header, title = ns.HeaderBar(holder)
 end
 
 local function Body(look)
@@ -411,6 +421,26 @@ local function Refresh()
 
     PlaceZoneNames(outside and QuestMargin() or 0)
     SizeButtons()
+    if ns.ForeverSync then ns.ForeverSync() end
+end
+
+-- What ForeverTracker.lua docks under: Questie's frame, our background
+-- holder and header bar, whether the list is open, and a Questie zone line's
+-- label (for its font).
+function ns.Tracker()
+    local zone
+    local i = 1
+    while true do
+        local line = _G["linePool" .. i]
+        if not line then break end
+        if line.mode == "zone" and line.label and line:IsShown() then zone = line.label break end
+        i = i + 1
+    end
+    return {
+        running = Running(), base = base, holder = holder, header = header,
+        headerShown = header and header:IsShown(), expanded = Expanded() and true or false,
+        zoneLabel = zone,
+    }
 end
 
 -- Questie redraws in bursts: once now (no flicker) and once after it's done.
@@ -493,6 +523,7 @@ function plugin:OnLogin()
 end
 
 function plugin:Apply()
+    if ns.ForeverSync then core:SafeCall(ns.ForeverSync) end
     if not hooked then return end
     ClearBackdrop(base)
     RefreshSoon()
@@ -539,6 +570,7 @@ function plugin:BuildSettings(page)
         description = "The space between the icons. The arrows step 1." })
     page:Slider({ key = "bodyTop", label = "Background Top", icon = "Spell_Nature_Earthquake", min = -20, max = 40, step = 1, format = "%d",
         description = "Moves the background's top edge (and the header bar on it) up or down; it starts just above the first line. The arrows step 1." })
+    if ns.BuildForeverSettings then ns.BuildForeverSettings(page) end
 end
 
 core:RegisterCommand("questie", function()
