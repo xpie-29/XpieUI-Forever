@@ -185,6 +185,11 @@ local function StyleWindow(gw)
     Shown(gw.banner, not on)
     Shown(gw.footerBackground, not on)
     Shown(gw.footer, not on)                -- the "RestedXP Guides v..." line
+    -- the list down into the footer's room (RestedXP leaves 16 for it)
+    local list = gw.guideSteps and gw.guideSteps.frame
+    if list and gw.guideStepsFrame then
+        list:SetPoint("BOTTOMRIGHT", gw.guideStepsFrame, "BOTTOMRIGHT", -2, on and 2 or 16)
+    end
     if on and gw.guideName then gw.guideName:SetTextColor(unpack(GOLD)) end
     StyleButtons(gw, on)
 
