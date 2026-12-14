@@ -273,10 +273,21 @@ local function StyleBar(f)
     if on then
         -- one row, centred under the board's last rule
         local width = #list * size + (#list - 1) * ROW_GAP
-        local x0 = math.floor(((f.actRule:GetWidth() or 276) - width) / 2 + 0.5)
+        -- Anchored to the board itself, where its rule is (Place keeps the
+        -- rule's offset from the board's top left in tflX / tflY): the
+        -- secure buttons can't be anchored to a texture.
+        local rule = f.actRule
+        local rx, ry = rule.tflX, rule.tflY
+        if not (rx and ry) then
+            local top, rtop = f:GetTop(), rule:GetTop()
+            if not (top and rtop and f:GetLeft() and rule:GetLeft()) then return end
+            rx, ry = rule:GetLeft() - f:GetLeft(), rtop - top
+        end
+        local x0 = rx + math.floor(((rule:GetWidth() or 276) - width) / 2 + 0.5)
+        local y0 = ry - (rule:GetHeight() or 1) - 7
         for i, b in ipairs(list) do
             b:ClearAllPoints()
-            if i == 1 then b:SetPoint("TOPLEFT", f.actRule, "BOTTOMLEFT", x0, -7)
+            if i == 1 then b:SetPoint("TOPLEFT", f, "TOPLEFT", x0, y0)
             else b:SetPoint("LEFT", list[i - 1], "RIGHT", ROW_GAP, 0) end
             b.tflX, b.tflY = nil, nil     -- The Fishing Log places them again if we stop
         end
