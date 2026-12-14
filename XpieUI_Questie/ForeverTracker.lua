@@ -67,6 +67,7 @@ local backdrop              -- { texture, alpha } while faded
 local styled = {}           -- [section header] = what it had
 local capped = {}           -- [section] = the cap we gave it
 local widthHooked = {}      -- [section] = true
+local folded = false         -- the quest list folded: the box hidden, the column off screen
 
 local function ToCol(column) return UIParent:GetEffectiveScale() / column:GetEffectiveScale() end
 
@@ -236,8 +237,18 @@ end
 -- The column at our spot (left by the indent), the box around it, from
 -- `geo` (UIParent's units).
 local function Place(column)
-    if not geo or InCombatLockdown() then return end
+    if InCombatLockdown() then return end
     local toCol = ToCol(column)
+    if folded then
+        -- off screen (not just unseen: its lines would still catch clicks)
+        placing = true
+        column:ClearAllPoints()
+        column:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", -5000 * toCol, -5000 * toCol)
+        placing = false
+        box:Hide()
+        return
+    end
+    if not geo then return end
     placing = true
     column:ClearAllPoints()
     column:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", (geo.left + geo.inset) * toCol - indent, geo.top * toCol)
@@ -267,7 +278,7 @@ local function MakeBox(column)
     barText:SetPoint("LEFT", bar, "LEFT", reach + ((core.HEADER_BOX and core.HEADER_BOX.titleLeft) or 7), 0)
     barText:SetPoint("RIGHT", bar, "RIGHT", -reach - 7, 0)
 
-    column:HookScript("OnShow", function() if taken then box:Show() end end)
+    column:HookScript("OnShow", function() if taken and not folded then box:Show() end end)
     column:HookScript("OnHide", function() box:Hide() end)
 
     -- Each layout ForeverCore sets the column's place: ours goes back on.
@@ -332,6 +343,16 @@ local function Dock()
         end
     end
 
+    -- The quest list folded: the Forever box goes with it.
+    local wasFolded = folded
+    folded = not t.expanded
+    if folded then
+        Place(column)
+        FadeBackdrop(column, true)
+        return
+    end
+    if wasFolded then geo = nil end   -- placed again below
+
     local left, right, bottom = ListEdges(t)
     if left then
         local inset = (t.running and t.holder) and (db.inset or 10) or 0
@@ -364,7 +385,7 @@ local function Dock()
     end
     if body then body:SetAlpha((db.opacity or 80) / 100) end
     barText:SetText(db.foreverTitle or "")
-    box:SetShown(column:IsShown())
+    box:SetShown(column:IsShown() and not folded)
     FadeBackdrop(column, true)
     StyleSections(column)
     ShareHeights(column)
@@ -373,6 +394,7 @@ end
 local function Release()
     local api, column = API(), Column()
     taken = false
+    folded = false
     geo, saved = nil, nil
     if box then box:Hide() end
     if column then
