@@ -168,27 +168,39 @@ local function StyleButtons(gw, on)
             saved.close = nil
         end
     end
-    -- The header row, evenly spaced: the logo 8 in (smaller, off the edge),
-    -- the name after it, then guide list, gear and close 4 apart at the
-    -- right end. Off: RestedXP's own places (Core.lua's constructor).
+    -- The header row as the standard window's and Zygor's: the gold gear at
+    -- the header bar's left end (27px, 4 in, 2 down), the guide's name after
+    -- it, the guide list button then close at the right end; RestedXP's logo
+    -- and class icon hidden. Off: RestedXP's own places (Core.lua's
+    -- constructor).
     local select, logo, class, name = gw.guideSelectButton, gw.iconLogo, gw.classIcon, gw.guideName
+    local GEAR, bar = ns.GEAR, panel and panel.headerFrame
     if cog then
         cog:ClearAllPoints()
-        cog:SetPoint("RIGHT", gw.guideNameFrame, "RIGHT", on and HEAD.cogX or -16, 0)
-        cog:SetSize(on and HEAD.cog or 27, on and HEAD.cog or 27)
+        if on and bar then
+            cog:SetPoint("LEFT", bar, "LEFT", GEAR.x, GEAR.y)
+            cog:SetSize(GEAR.size, GEAR.size)
+        else
+            cog:SetPoint("RIGHT", gw.guideNameFrame, "RIGHT", -16, 0)
+            cog:SetSize(27, 27)
+        end
     end
-    if select and cog then
+    if select then
         select:ClearAllPoints()
-        select:SetPoint("RIGHT", cog, "LEFT", on and HEAD.gap or -7, 0)
-        select:SetSize(on and HEAD.select or 27, on and HEAD.select or 27)
+        if on and close then
+            select:SetPoint("RIGHT", close, "LEFT", HEAD.gap, 0)
+            select:SetSize(HEAD.select, HEAD.select)
+        elseif cog then
+            select:SetPoint("RIGHT", cog, "LEFT", -7, 0)
+            select:SetSize(27, 27)
+        end
     end
-    if logo then
-        logo:ClearAllPoints()
-        logo:SetPoint("LEFT", gw.header, "LEFT", on and 8 or 6, 0)
-        logo:SetSize(on and 28 or 34, on and 28 or 34)
+    Shown(logo, not on)
+    Shown(class, not on)
+    if name then
+        if on and bar then name:SetPoint("LEFT", bar, "LEFT", GEAR.x + GEAR.size + 5, 0)
+        else name:SetPoint("LEFT", gw.guideNameFrame, "LEFT", 46, 0) end
     end
-    if class then class:SetSize(on and 15 or 19, on and 15 or 19) end
-    if name then name:SetPoint("LEFT", gw.guideNameFrame, "LEFT", on and 42 or 46, 0) end
 end
 
 -- The current-step box ("Step 1") clear of our panel: RestedXP puts it 5 off
@@ -237,8 +249,6 @@ local function StyleWindow(gw)
         list:SetPoint("BOTTOMRIGHT", gw.guideStepsFrame, "BOTTOMRIGHT", -2, on and 2 or 16)
     end
     if on and gw.guideName then gw.guideName:SetTextColor(unpack(GOLD)) end
-    StyleButtons(gw, on)
-
     -- Our panel behind the whole window, its header bar over the guide name
     -- (no title on it: the guide's name is the title).
     panel = panel or core:CreatePanel()
@@ -250,6 +260,7 @@ local function StyleWindow(gw)
     style.padding = (style.padding or 6) + 4   -- 4 more room round the V2 window than the standard one
     panel:SetStyle(style)
     panel:SetActive(on)
+    StyleButtons(gw, on)                    -- after the panel: the gear sits on its header bar
 
     if gw.guideStepsFrame then
         listBox = listBox or core:CreatePanel()
