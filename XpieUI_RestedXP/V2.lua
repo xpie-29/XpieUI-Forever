@@ -278,6 +278,17 @@ local function StyleScrollBar(scroll)
     if on and scroll.scrollbg then scroll.scrollbg:SetAlpha(0) elseif scroll.scrollbg then scroll.scrollbg:SetAlpha(1) end
 end
 
+-- The step numbers' shaded badges (each row's numberFrame): clear while the
+-- style is on, the number kept. Done after RestedXP fills the list (SetRows)
+-- or re-themes it.
+local function ClearBadges(steps)
+    local on = ns.V2Style()
+    for _, item in pairs(steps and steps.items or {}) do
+        local bg = item.numberFrame and item.numberFrame.rxpBackground
+        if bg then bg:SetAlpha(on and 0 or 1) end
+    end
+end
+
 local hookedWindow
 local function HookWindow(gw)
     if hookedWindow == gw then return end
@@ -290,6 +301,13 @@ local function HookWindow(gw)
         hooksecurefunc(gw, "SetTitle", function(self)
             if ns.V2Style() and self.guideName then self.guideName:SetTextColor(unpack(GOLD)) end
         end)
+    end
+    local steps = gw.guideSteps
+    if steps then
+        for _, method in ipairs({ "SetRows", "UpdateSubTheme" }) do
+            if steps[method] then hooksecurefunc(steps, method, function(self) core:SafeCall(ClearBadges, self) end) end
+        end
+        ClearBadges(steps)
     end
     local scroll = gw.guideSteps and gw.guideSteps.scroll
     if scroll and scroll.UpdateSubTheme then
