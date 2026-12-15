@@ -118,6 +118,11 @@ local saved = {}           -- what we changed on RestedXP's frames, to put back
 
 local function Shown(region, shown) if region then region:SetAlpha(shown and 1 or 0) end end
 
+-- The header's buttons: sizes so their drawn art comes out alike (Blizzard's
+-- gear and close art have margins in them, RestedXP's guide-list icon fills
+-- its box), centred on the row, the same gap apart.
+local HEAD = { close = 28, closeX = 2, cog = 24, cogX = -24, select = 19, gap = -1 }
+
 local function StyleButtons(gw, on)
     local cog, close = gw.settingsButton, gw.closebutton
     local GEAR = ns.GEAR
@@ -150,9 +155,9 @@ local function StyleButtons(gw, on)
             close:SetNormalTexture(CLOSE.normal)
             close:SetPushedTexture(CLOSE.pushed)
             close:SetHighlightTexture(CLOSE.lit, "ADD")
-            close:SetSize(32, 32)
+            close:SetSize(HEAD.close, HEAD.close)
             close:ClearAllPoints()
-            close:SetPoint("RIGHT", gw.header, "RIGHT", 6, 0)
+            close:SetPoint("RIGHT", gw.header, "RIGHT", HEAD.closeX, 0)
         elseif saved.close then
             if saved.close.normal then close:SetNormalTexture(saved.close.normal) end
             if saved.close.pushed then close:SetPushedTexture(saved.close.pushed) end
@@ -169,11 +174,13 @@ local function StyleButtons(gw, on)
     local select, logo, class, name = gw.guideSelectButton, gw.iconLogo, gw.classIcon, gw.guideName
     if cog then
         cog:ClearAllPoints()
-        cog:SetPoint("RIGHT", gw.guideNameFrame, "RIGHT", on and -30 or -16, 0)
+        cog:SetPoint("RIGHT", gw.guideNameFrame, "RIGHT", on and HEAD.cogX or -16, 0)
+        cog:SetSize(on and HEAD.cog or 27, on and HEAD.cog or 27)
     end
     if select and cog then
         select:ClearAllPoints()
-        select:SetPoint("RIGHT", cog, "LEFT", on and -4 or -7, 0)
+        select:SetPoint("RIGHT", cog, "LEFT", on and HEAD.gap or -7, 0)
+        select:SetSize(on and HEAD.select or 27, on and HEAD.select or 27)
     end
     if logo then
         logo:ClearAllPoints()
@@ -187,7 +194,7 @@ end
 -- The current-step box ("Step 1") clear of our panel: RestedXP puts it 5 off
 -- the window (RXP.v2:SetActiveStepsFrameAnchor), and our panel reaches its
 -- padding past the window's edge. Moved out by the padding plus a gap.
-local STEP_GAP = 4
+local STEP_GAP = 1
 local function PlaceStepBox()
     local rxp = RXP()
     local v2 = rxp and rxp.v2
@@ -199,14 +206,15 @@ local function PlaceStepBox()
     local layout = v2:GetTheme().layout
     local inset = layout and layout.activeStepFrameInset or {}
     local l, r = inset.left or 0, inset.right or 0
-    local pad = ((plugin.db.panel and plugin.db.panel.padding) or 6) + 4 + STEP_GAP   -- the panel's V2 padding
+    -- just under the panel's edge (its V2 padding: the Panel tab's + 4)
+    local pad = ((plugin.db.panel and plugin.db.panel.padding) or 6) + 4 + STEP_GAP
     stepFrame:ClearAllPoints()
     if rxp.settings.profile.anchorOrientation == "bottom" then
-        stepFrame:SetPoint("TOPLEFT", window, "BOTTOMLEFT", l + 3, -5 - pad)
-        stepFrame:SetPoint("TOPRIGHT", window, "BOTTOMRIGHT", -r - 3, -5 - pad)
+        stepFrame:SetPoint("TOPLEFT", window, "BOTTOMLEFT", l + 3, -pad)
+        stepFrame:SetPoint("TOPRIGHT", window, "BOTTOMRIGHT", -r - 3, -pad)
     else
-        stepFrame:SetPoint("BOTTOMLEFT", window, "TOPLEFT", l, 3 + pad)
-        stepFrame:SetPoint("BOTTOMRIGHT", window, "TOPRIGHT", -r, 3 + pad)
+        stepFrame:SetPoint("BOTTOMLEFT", window, "TOPLEFT", l, pad)
+        stepFrame:SetPoint("BOTTOMRIGHT", window, "TOPRIGHT", -r, pad)
     end
 end
 ns.PlaceStepBox = PlaceStepBox
