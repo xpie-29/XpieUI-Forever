@@ -590,7 +590,7 @@ end
 -- SetTexture, so the Original style resets the tex coords itself.
 -- ---------------------------------------------------------------------------
 local BUTTON_STATES = { "Normal", "Pushed", "Highlight", "Disabled" }
-local scroll   -- { track, top, bottom, thumbSize = {w, h}, buttonSize = {w, h} }
+-- each bar's state (StyleBar): { track, top, bottom, thumbSize = {w, h}, buttonSize = {w, h} }
 
 local function ZygorInstalled()
     local _, _, _, _, reason = C_AddOns.GetAddOnInfo(ZYGOR)
@@ -616,16 +616,14 @@ local function StyleArrows(button, column, zygor)
     end
 end
 
-local function ApplyScrollBar()
-    local window = Window()
-    local bar = window and window.ScrollFrame and window.ScrollFrame.ScrollBar
+-- One scrollbar (`bar`, a Slider with ScrollUp / ScrollDown buttons) in the
+-- XpieUI look or back; `scroll` keeps what it had (one table per bar).
+local function StyleBar(bar, xpie, scroll)
     local thumb = bar and bar.GetThumbTexture and bar:GetThumbTexture()
     if not thumb then return end
-    local xpie = XpieStyle()
     local zygor = ZygorInstalled()
 
-    if not scroll then
-        scroll = {}
+    if not scroll.track then
         scroll.track = bar:CreateTexture(nil, "BACKGROUND")
         scroll.track:SetAllPoints(bar)
         scroll.track:SetColorTexture(0, 0, 0, 0.4)
@@ -682,6 +680,13 @@ local function ApplyScrollBar()
         StyleArrows(down, 2, false)
     end
 end
+
+local scrollV1 = {}
+local function ApplyScrollBar()
+    local window = Window()
+    StyleBar(window and window.ScrollFrame and window.ScrollFrame.ScrollBar, XpieStyle(), scrollV1)
+end
+ns.StyleBar = StyleBar
 
 -- ---------------------------------------------------------------------------
 -- Span: our plain child of RXPFrame (no art, no mouse) that the panel follows,

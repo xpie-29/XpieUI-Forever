@@ -199,7 +199,7 @@ local function PlaceStepBox()
     local layout = v2:GetTheme().layout
     local inset = layout and layout.activeStepFrameInset or {}
     local l, r = inset.left or 0, inset.right or 0
-    local pad = ((plugin.db.panel and plugin.db.panel.padding) or 6) + STEP_GAP
+    local pad = ((plugin.db.panel and plugin.db.panel.padding) or 6) + 4 + STEP_GAP   -- the panel's V2 padding
     stepFrame:ClearAllPoints()
     if rxp.settings.profile.anchorOrientation == "bottom" then
         stepFrame:SetPoint("TOPLEFT", window, "BOTTOMLEFT", l + 3, -5 - pad)
@@ -239,6 +239,7 @@ local function StyleWindow(gw)
     local style = CopyTable(plugin.db.panel or ns.PANEL_DEFAULTS)
     style.title = ""
     style.border = false                    -- no edge round the whole window (the list box has its own)
+    style.padding = (style.padding or 6) + 4   -- 4 more room round the V2 window than the standard one
     panel:SetStyle(style)
     panel:SetActive(on)
 
@@ -254,19 +255,18 @@ end
 -- The step list's scrollbar (RestedXP's blue V2 art): greyed, as the
 -- standard window's (#666666), its track clear.
 local SCROLL_GREY = 0x66 / 255
+local v2Bar = {}             -- StyleBar's state for this bar
 local function StyleScrollBar(scroll)
     local bar = scroll and scroll.scrollbar
     if not bar then return end
     local on = ns.V2Style()
-    local parts = { bar.ThumbTexture, bar.ScrollUpButton and bar.ScrollUpButton.Normal,
-                    bar.ScrollDownButton and bar.ScrollDownButton.Normal }
-    for _, t in ipairs(parts) do
-        if on then
-            t:SetDesaturated(true)
-            t:SetVertexColor(SCROLL_GREY, SCROLL_GREY, SCROLL_GREY, 1)
-        end
-        -- off: RestedXP's own UpdateSubTheme puts its colours back
+    -- the standard window's scrollbar look (RestedXP.lua StyleBar: Zygor's
+    -- scrollbar art in grey, or a plain grey thumb without Zygor)
+    if bar.ThumbTexture then
+        bar.ThumbTexture:SetDesaturated(false)
+        bar.ThumbTexture:SetVertexColor(1, 1, 1, 1)
     end
+    if ns.StyleBar then ns.StyleBar(bar, on, v2Bar) end
     if on and scroll.scrollbg then scroll.scrollbg:SetAlpha(0) elseif scroll.scrollbg then scroll.scrollbg:SetAlpha(1) end
 end
 
@@ -295,12 +295,27 @@ local function HookWindow(gw)
 end
 
 -- ---------------------------------------------------------------------------
+-- RestedXP's drop shadows (step rows, the step box, the small windows: the
+-- dark edge round each): hidden while the style is on. Each row adds its
+-- shadow again on every theme pass (RXP.ui.v2:AddFrameShadow), so it's
+-- hidden each time; off, the next pass shows them again.
+local shadowHooked = false
+local function HookShadows(ui)
+    if shadowHooked or not (ui and ui.AddFrameShadow) then return end
+    shadowHooked = true
+    hooksecurefunc(ui, "AddFrameShadow", function(_, frame)
+        local shadow = frame and frame.rxpShadow
+        if shadow then shadow:SetShown(not ns.V2Style()) end
+    end)
+end
+
 local wasOn, stepHooked
 function ns.ApplyV2()
     local rxp = RXP()
     if not (rxp and rxp.v2) then return end
     WrapTheme()
     local on = ns.V2Style()
+    HookShadows(rxp.ui and rxp.ui.v2)
     if on then BuildTheme() end            -- the sliders feed its colours
     local gw = rxp.v2.state and rxp.v2.state.guideWindow
     if gw then
