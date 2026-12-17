@@ -27,7 +27,7 @@ addon.ACTION_BARS = {
     { name = "MultiBar7",           number = 8 },
 }
 
-local BAR_DEFAULTS = { art = false, artOpacity = 100, mini = false, iconSize = 64, iconBlend = false, artPad = 0, scale = 100 }
+local BAR_DEFAULTS = { art = false, artOpacity = 100, mini = false, iconSize = 64, iconBlend = false, iconBlendAmount = 50, artPad = 0, scale = 100 }
 
 -- One bar's settings (XpieUIDB.tweaks.bars[name]), filled with defaults.
 function addon:ActionBarConfig(name)
@@ -116,7 +116,64 @@ end
 
 local function Hidden(region) return region and { region, region:GetAlpha() } end
 
-local function MiniOn(button, pitch, vertical, iconSize, iconBlend)
+-- Blend Icons, Blend Amount s (0-1): the icon drawn normally at 1 - s and
+-- an additive copy of it at s on top. Its colours add up to full strength
+-- (their brightness, contrast and saturation kept) while its black shows
+-- the frame through by s. All additive (s = 1) lifts every colour by the
+-- frame's own and washes the icon out. The copy follows the icon's
+-- picture, tint (out of range, unusable), desaturation and visibility.
+local alphaGuard = false
+
+local function MirrorIcon(m, icon, s)
+    m.blend = s > 0
+    if not m.blend then
+        if m.add then m.add:Hide() end
+        if m.alphaSet then
+            alphaGuard = true
+            icon:SetAlpha(m.saved and m.saved.iconAlpha or 1)
+            alphaGuard = false
+            m.alphaSet = nil
+        end
+        return
+    end
+    if not m.add then
+        local layer, sub = icon:GetDrawLayer()
+        m.add = icon:GetParent():CreateTexture(nil, layer, nil, math.min(7, (sub or 0) + 1))
+        m.add:SetBlendMode("ADD")
+        local add = m.add
+        hooksecurefunc(icon, "SetTexture", function(_, tex) add:SetTexture(tex) end)
+        hooksecurefunc(icon, "SetVertexColor", function(_, r, g, b) add:SetVertexColor(r, g, b) end)
+        if icon.SetDesaturated then
+            hooksecurefunc(icon, "SetDesaturated", function(_, d) add:SetDesaturated(d) end)
+        end
+        hooksecurefunc(icon, "Show", function() if m.on and m.blend then add:Show() end end)
+        hooksecurefunc(icon, "Hide", function() add:Hide() end)
+        hooksecurefunc(icon, "SetShown", function(_, v) add:SetShown(v and m.on and m.blend or false) end)
+        -- the game giving the icon its alpha back: ours again
+        hooksecurefunc(icon, "SetAlpha", function(self)
+            if alphaGuard or not (m.on and m.blend) then return end
+            alphaGuard = true
+            self:SetAlpha(1 - m.amount)
+            alphaGuard = false
+        end)
+    end
+    m.amount = s
+    local add = m.add
+    add:SetTexture(icon:GetTexture())
+    add:SetTexCoord(icon:GetTexCoord())
+    add:SetVertexColor(icon:GetVertexColor())
+    if icon.IsDesaturated and add.SetDesaturated then pcall(add.SetDesaturated, add, icon:IsDesaturated()) end
+    add:ClearAllPoints()
+    add:SetAllPoints(icon)
+    add:SetAlpha(s)
+    add:SetShown(icon:IsShown())
+    alphaGuard = true
+    icon:SetAlpha(1 - s)
+    alphaGuard = false
+    m.alphaSet = true
+end
+
+local function MiniOn(button, pitch, vertical, iconSize, iconBlend, blendAmount)
     local m = mini[button]
     if not m then
         m = {}
@@ -145,7 +202,10 @@ local function MiniOn(button, pitch, vertical, iconSize, iconBlend)
         for _, region in ipairs({ normal, pushedTex, button.SlotArt, button.SlotBackground }) do
             if region then m.saved.fades[#m.saved.fades + 1] = Hidden(region) end
         end
-        if icon then m.saved.icon = Points(icon); m.saved.texCoord = { icon:GetTexCoord() }; m.saved.blend = icon:GetBlendMode() end
+        if icon then
+            m.saved.icon = Points(icon); m.saved.texCoord = { icon:GetTexCoord() }
+            m.saved.blend = icon:GetBlendMode(); m.saved.iconAlpha = icon:GetAlpha()
+        end
         if button.cooldown then m.saved.cooldown = Points(button.cooldown) end
         local hl = button.GetHighlightTexture and button:GetHighlightTexture()
         if hl then m.saved.highlight = { hl, Points(hl) } end
@@ -196,9 +256,10 @@ local function MiniOn(button, pitch, vertical, iconSize, iconBlend)
         else
             icon:SetTexCoord(lo, 1 - lo, lo - cut, 1 - lo + cut)
         end
-        -- Blend Icons: added onto the frame's dark middle, so the icon's
-        -- black shows the frame through and only the picture stays
-        icon:SetBlendMode(iconBlend and "ADD" or (m.saved.blend or "BLEND"))
+        -- Blend Icons: the icon's black shows the frame's dark middle
+        -- through (MirrorIcon), its colours kept at full strength
+        icon:SetBlendMode(m.saved.blend or "BLEND")
+        MirrorIcon(m, icon, iconBlend and (blendAmount or 50) / 100 or 0)
         if button.IconMask and icon.RemoveMaskTexture and not m.unmasked then
             icon:RemoveMaskTexture(button.IconMask)
             m.unmasked = true
@@ -221,6 +282,7 @@ local function MiniOff(button)
     if icon and s.icon then PutPoints(icon, s.icon) end
     if icon and s.texCoord then icon:SetTexCoord(unpack(s.texCoord)) end
     if icon and s.blend then icon:SetBlendMode(s.blend) end
+    if icon then MirrorIcon(m, icon, 0) end
     if icon and m.unmasked and button.IconMask and icon.AddMaskTexture then
         icon:AddMaskTexture(button.IconMask)
         m.unmasked = nil
@@ -338,7 +400,7 @@ function addon:ApplyMiniBar(bar, on, cfg)
         end
     end
     for _, button in ipairs(buttons) do
-        if on then addon:SafeCall(MiniOn, button, pitch, vertical, cfg.iconSize, cfg.iconBlend) else addon:SafeCall(MiniOff, button) end
+        if on then addon:SafeCall(MiniOn, button, pitch, vertical, cfg.iconSize, cfg.iconBlend, cfg.iconBlendAmount) else addon:SafeCall(MiniOff, button) end
     end
     addon:SafeCall(MiniPanel, bar, on and cfg.art, cfg.artOpacity, cfg.artPad)
 end
@@ -407,9 +469,13 @@ function addon:BuildActionBarsTab(page)
                 get = function() return Cfg().iconSize end,
                 set = function(value) Cfg().iconSize = value; Changed() end })
             page:Checkbox({ label = "Blend Icons", icon = "Spell_Holy_MagicalSentry",
-                description = "Mini Menu Look: each icon's black background goes see-through, so only the picture shows on the button, like the micro menu's. The icons come out a little brighter and lighter.",
+                description = "Mini Menu Look: each icon's black background shows the button's frame through, so the picture sits on the button like the micro menu's. Blend Amount sets how much.",
                 get = function() return Cfg().iconBlend end,
                 set = function(value) Cfg().iconBlend = value and true or false; Changed() end })
+            page:Slider({ label = "Blend Amount", icon = "Spell_Shadow_Twilight", min = 0, max = 100, step = 1, format = "%d%%",
+                description = "Blend Icons: how far the icons' black shows the frame through. Their colours stay at full strength at any amount; higher lifts them a little by the frame's own light. 100%: fully see-through black, as before (brightest).",
+                get = function() return Cfg().iconBlendAmount end,
+                set = function(value) Cfg().iconBlendAmount = value; Changed() end })
             page:Slider({ label = "Bar Art Padding", icon = "Trade_Engineering", min = -20, max = 20, step = 1, format = "%d",
                 description = "Mini Menu Look: the panel's edge out (+) from or in (-) towards the buttons, from the micro menu's own margin. The arrows step 1.",
                 get = function() return Cfg().artPad end,
