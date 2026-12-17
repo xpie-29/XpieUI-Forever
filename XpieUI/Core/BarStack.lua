@@ -562,14 +562,38 @@ end
 
 -- ---------------------------------------------------------------------------
 -- Swing timers (WoW Forever's own: SwingTimerMainHandFrame,
--- SwingTimerRangedFrame): their width and the time text's place. Tweaks
+-- SwingTimerRangedFrame, and the off hand's for dual wielding, whatever the
+-- client calls it: every global frame named SwingTimer...Frame is taken,
+-- looked for once after login): their width and the time text's place. Tweaks
 -- Forever's range strip docks under them and follows their width.
 -- The frame is widened, and so is anything in it that spans its width but
 -- holds a width of its own instead of both edges. The time text is the
 -- font string holding a number ("0.0"), or keyed "time"; nudged from the
 -- game's anchor, kept while the game re-anchors it.
 -- ---------------------------------------------------------------------------
-local TIMERS = { "SwingTimerMainHandFrame", "SwingTimerRangedFrame" }
+local TIMERS = { "SwingTimerMainHandFrame", "SwingTimerOffHandFrame", "SwingTimerRangedFrame" }
+local timersFound = false
+
+-- Adds every other global swing timer frame (the off hand's under another
+-- name) to TIMERS; once, after login, when the game has made its frames.
+local function FindTimers()
+    if timersFound or not addon.ready then return end
+    timersFound = true
+    local known = {}
+    for _, name in ipairs(TIMERS) do known[name] = true end
+    local found = {}
+    pcall(function()
+        for key, value in pairs(_G) do
+            if type(key) == "string" and not known[key] and key:match("^SwingTimer%w*Frame$")
+                and type(value) == "table" and type(value.GetObjectType) == "function" then
+                found[#found + 1] = key
+            end
+        end
+    end)
+    table.sort(found)
+    for _, name in ipairs(found) do TIMERS[#TIMERS + 1] = name end
+end
+
 local swingApplying = false
 local swingOrig = {}        -- [frame or region] = the game's width
 local timeTexts = {}        -- [timer] = its time font string
@@ -686,6 +710,7 @@ end
 
 local swingHooked = {}
 local function ApplySwingTimers()
+    FindTimers()
     for _, name in ipairs(TIMERS) do
         local timer = _G[name]
         if timer then
@@ -988,10 +1013,10 @@ local function StatusBarSection(page, i, title)
     FontControls(page, "bar" .. i .. "Font")
 end
 
--- Forever's swing timers (Main Hand, Ranged): both take these.
+-- Forever's swing timers (Main Hand, Off Hand, Ranged): all take these.
 local function SwingTimerSection(page)
     page:Header("Swing Timers")
-    page:Note("The game's swing timers (Main Hand and Ranged). Tweaks Forever's range strip docks under them and follows their width. Move them in Edit Mode.")
+    page:Note("The game's swing timers (Main Hand, Off Hand when dual wielding, and Ranged). Tweaks Forever's range strip docks under them and follows their width. Move them in Edit Mode.")
     page:Dropdown(Field("swingShow", { label = "Show", icon = "Ability_Hunter_SniperShot",
         description = "With An Enemy Targeted: the swing timers and the range strip appear only while you target a living enemy you can attack. The game's own swing timer setting still applies on top, so set it to always show for targeting alone to bring them up.",
         values = function() return {
@@ -1000,7 +1025,7 @@ local function SwingTimerSection(page)
         } end }))
     page:Slider(Field("swingWidth", { label = "Width", icon = "Ability_Warrior_Charge", min = 0, max = 2000, step = 1, format = "%d px",
         range = function() local w = HalfScreen(); return 0, w * 2 end,
-        description = "Both swing timers' width in pixels; the arrows step 1. 0: the game's width." }))
+        description = "Every swing timer's width in pixels; the arrows step 1. 0: the game's width." }))
     page:Slider(Field("swingTimeX", { label = "Time X Offset", icon = "Ability_Rogue_Sprint", min = -400, max = 400, step = 1, format = "%d",
         description = "Moves the time (\"0.0\") left or right from the game's place. The arrows step 1." }))
     page:Slider(Field("swingTimeY", { label = "Time Y Offset", icon = "Spell_Magic_FeatherFall", min = -60, max = 60, step = 1, format = "%d",
@@ -1033,10 +1058,14 @@ function addon:BuildBarStackTab(page)
     CastBarSection(page)
     StatusBarSection(page, 2, "XP Bar (Status Bar 2)")
     StatusBarSection(page, 1, "Reputation Bar (Status Bar 1)")
-    if _G.SwingTimerMainHandFrame or _G.SwingTimerRangedFrame then SwingTimerSection(page) end
+    FindTimers()
+    local any = false
+    for _, name in ipairs(TIMERS) do if _G[name] then any = true end end
+    if any then SwingTimerSection(page) end
 end
 
 addon:RegisterCommand("swing", function()
+    FindTimers()
     for _, name in ipairs(TIMERS) do
         local timer = _G[name]
         if not timer then

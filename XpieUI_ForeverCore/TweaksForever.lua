@@ -598,7 +598,7 @@ core:RegisterCommand("rangestrip", function()
         core:Print(("  atlas %s: %s x %s, cap %d, slicing API %s"):format(atlas, info and info.width or "?",
             info and info.height or "?", DB().capWidth or 0, (next(pieces) or {}).SetTextureSliceMargins and "yes" or "no"))
     end
-    for _, name in ipairs({ "SwingTimerRangedFrame", "SwingTimerMainHandFrame" }) do
+    for _, name in ipairs({ "SwingTimerRangedFrame", "SwingTimerMainHandFrame", "SwingTimerOffHandFrame" }) do
         local timer = _G[name]
         if timer then
             core:Print(("  %s: %d x %d"):format(name, timer:GetWidth() or 0, timer:GetHeight() or 0))
