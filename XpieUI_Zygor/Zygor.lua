@@ -57,6 +57,7 @@ local plugin = core:RegisterPlugin("zygor", {
         listBorder  = 100,  -- step list box border, %
         tabGlow   = 25,     -- gold glow on the selected / hovered guide tab, %
         tabHeight = 26,     -- guide tabs' height, px (Zygor's: 20); the tab strip grows with them
+        tabArt    = "panel", -- "panel": the settings window's tabs; "chat": Blizzard's chat tabs
         hideWindow = false, -- the guide window kept open but unseen (Shortest Path Forever follows it)
         keepOpen   = true,  -- closing the window fades it instead (Shortest Path keeps following)
         panel     = PANEL_DEFAULTS,   -- deep-copied into the saved settings
@@ -608,6 +609,26 @@ local function TabHeight()
     return RowActive() and (plugin.db.tabHeight or 26) or nil
 end
 
+-- Tab Art "panel": the XpieUI settings window's tab art (Blizzard's
+-- MinimalTabTemplate, made for taller tabs than the chat tabs), as a
+-- mouse-less copy of that template behind each Zygor tab, sized to it. It
+-- shows the selected look on the current guide and its highlight while the
+-- tab is under the mouse. nil when the game hasn't got the template.
+local function PanelTabArt(skin, button)
+    if skin.panel == nil then
+        local ok, art = pcall(CreateFrame, "Button", nil, button, "MinimalTabTemplate")
+        if not (ok and art) then skin.panel = false; return nil end
+        art:EnableMouse(false)
+        if art.Text then art.Text:SetText(""); art.Text:Hide() end
+        art:ClearAllPoints()
+        art:SetAllPoints(button)
+        button:HookScript("OnEnter", function() if art:IsShown() then art:LockHighlight() end end)
+        button:HookScript("OnLeave", function() art:UnlockHighlight() end)
+        skin.panel = art
+    end
+    return skin.panel or nil
+end
+
 local function StyleTab(tab)
     local button = tab.Button
     if not button then return end
@@ -633,12 +654,22 @@ local function StyleTab(tab)
     ClearBackdrop(button)
     if tab.ButtonsContainer then ClearBackdrop(tab.ButtonsContainer) end
 
-    for _, triple in ipairs({ skin.bg, skin.sel, skin.hl }) do LayoutTabTriple(triple, button) end
     local active = tab.isActive and true or false
-    SetTripleShown(skin.bg, true, active and 1 or TAB_INACTIVE_ALPHA)
-    local glow = (plugin.db.tabGlow or 25) / 100
-    SetTripleShown(skin.sel, active, glow)
-    SetTripleShown(skin.hl, true, glow)
+    local panelArt = plugin.db.tabArt ~= "chat" and PanelTabArt(skin, button)
+    if panelArt then
+        -- the settings window's tabs (MinimalTabTemplate), behind Zygor's text
+        for _, triple in ipairs({ skin.bg, skin.sel, skin.hl }) do SetTripleShown(triple, false) end
+        panelArt:SetFrameLevel(math.max(0, button:GetFrameLevel() - 1))
+        panelArt:Show()
+        if panelArt.SetSelected then panelArt:SetSelected(active) end
+    else
+        if skin.panel then skin.panel:Hide() end
+        for _, triple in ipairs({ skin.bg, skin.sel, skin.hl }) do LayoutTabTriple(triple, button) end
+        SetTripleShown(skin.bg, true, active and 1 or TAB_INACTIVE_ALPHA)
+        local glow = (plugin.db.tabGlow or 25) / 100
+        SetTripleShown(skin.sel, active, glow)
+        SetTripleShown(skin.hl, true, glow)
+    end
 
     if tab.Text then
         if not skin.font then skin.font = { tab.Text:GetFont() } end
@@ -655,6 +686,7 @@ local function RestoreTab(tab)
     skin.on = false
     if skin.height and tab.Button then tab.Button:SetHeight(skin.height) end
     for _, triple in ipairs({ skin.bg, skin.sel, skin.hl }) do SetTripleShown(triple, false) end
+    if skin.panel then skin.panel:Hide() end
     for _, tx in pairs(ZygorTabArt(tab)) do tx:SetAlpha(1) end
     if tab.Text and skin.font and skin.font[1] then
         tab.Text:SetFont(skin.font[1], skin.font[2], skin.font[3] or "")
@@ -1325,6 +1357,9 @@ function plugin:BuildSettings(page)
 
     page:Header("XpieUI Style")
     page:Checkbox({ key = "goldArrow", label = "Gold Waypoint Arrow", icon = "Ability_Marksmanship", description = "Use the XpieUI gold arrowhead as Zygor's arrow skin (also selectable as \"XpieUI Gold\" in Zygor's own options). Off returns to your previous arrow." })
+    page:Dropdown({ key = "tabArt", label = "Tab Art", icon = "INV_Fabric_Silk_02",
+        description = "Settings Window: the guide tabs drawn like XpieUI's settings tabs (Blizzard's panel tabs), made to fill a taller tab. Chat Tab: Blizzard's chat tabs, a shorter shape (Tab Glow tints them).",
+        values = function() return { { key = "panel", label = "Settings Window" }, { key = "chat", label = "Chat Tab" } } end })
     page:Slider({ key = "tabGlow", label = "Tab Glow", icon = "Spell_ChargePositive", description = "Strength of the gold glow on the selected guide tab and on a tab under the mouse.", min = 0, max = 100, step = 5, format = "%d%%" })
     page:Slider({ key = "tabHeight", label = "Guide Tab Height", icon = "Spell_Nature_Earthquake", description = "How tall the guide tabs are (Zygor's: 20). They grow upward and the step list moves down to make room; the list's bottom stays put. The tab art is always drawn whole; about 27 fits it right under the header bar. The arrows step 1.", min = 20, max = 32, step = 1, format = "%d px" })
     page:Slider({ key = "stepAlpha", label = "Step Box Opacity", icon = "INV_Misc_Note_02", description = "Tint behind each guide step. Zygor's colours are kept (dark normal, green complete, red unavailable).", min = 0, max = 100, step = 5, format = "%d%%" })
