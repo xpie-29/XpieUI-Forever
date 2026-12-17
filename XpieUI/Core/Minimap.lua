@@ -140,10 +140,11 @@ local ZONE_LEVELS = {
     [1448] = { 48, 55 }, [1449] = { 48, 55 },                         -- Felwood, Un'Goro
     [1451] = { 55, 60 }, [1452] = { 55, 60 },                         -- Silithus, Winterspring
     -- WoW Forever
-    [2521] = { 1, 12 },                                               -- Zephras Isle
+    [2521] = { 1, 12 },  [2548] = { 35, 45 },                         -- Zephras Isle, Riverglades
+    [2652] = { 41, 45 }, [2482] = { 55, 60 },                         -- Shen'dralas, Mount Hyjal
 }
 
--- Forever's zones by name (their map IDs aren't all known yet).
+-- The same by name, in case a client gives a zone another map ID.
 local ZONE_LEVELS_BY_NAME = {
     ["Zephras Isle"] = { 1, 12 },
     ["Riverglades"] = { 35, 45 },
