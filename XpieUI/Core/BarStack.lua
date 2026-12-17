@@ -32,6 +32,8 @@ addon.defaults.barStack = {
     -- castX, castY, castWidth, castHeight: its centre from the screen's and
     -- its size, set the first time from where the stack would put it
     castBg       = 100,      -- background (solid black) opacity, %
+    castStyle    = "castbar", -- its frame: castbar | swing (the swing timers') | dialog | tooltip
+    swingShow    = "game",   -- swing timers and range strip: "game" (the game's setting) or "enemy"
     castTextX    = 0,        -- the name and time, nudged inside the bar
     castTextY    = 0,
     bar1TextX    = 0,        -- the status bars' text, nudged from the game's place
@@ -266,6 +268,8 @@ local function MakeBar()
     bar.inner:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -INSET_R, INSET_B)
     bar.background = bar.inner:CreateTexture(nil, "BACKGROUND")
     bar.background:SetAllPoints(bar.inner)
+    bar.bgArt = NewPieces(bar.inner, "BACKGROUND", 1)     -- the swing timer style's background
+    bar.bodies = {}                                       -- dialog / tooltip frames, by style
     bar.status = CreateFrame("StatusBar", nil, bar.inner)
     bar.status:SetAllPoints(bar.inner)
     bar.status:SetMinMaxValues(0, 1)
@@ -291,12 +295,80 @@ local function MakeBar()
     Idle()
 end
 
+-- ---------------------------------------------------------------------------
+-- Frame styles. castbar: the game's cast bar frame; swing: the swing timers'
+-- frame and background (the range strip's art), both in three pieces so
+-- their ends keep their shape at any size; dialog, tooltip: a thin border
+-- of that look around the bar, made for a bar's height (the panels' own
+-- dialog border is 32 px and would overlap itself).
+-- ---------------------------------------------------------------------------
+local SWING_FRAME, SWING_BG, SWING_CAP = "ui-swingtimerbar-frame", "ui-swingtimerbar-background", 8
+
+local BODY_BUILD = {}
+
+function BODY_BUILD.dialog(parent)
+    local f = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+    f:SetBackdrop({ edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border", edgeSize = 12 })
+    f.outset = 4
+    return f
+end
+
+function BODY_BUILD.tooltip(parent)
+    local f = addon.CreateArtBody and addon:CreateArtBody("tooltip", parent)
+    if not f then return nil end
+    -- the border only: the bar's own background shows through
+    if f.SetCenterColor then f:SetCenterColor(0, 0, 0, 0) end
+    f.outset = 3
+    return f
+end
+
+local function StyleBody(style)
+    for key, body in pairs(bar.bodies) do
+        if body and key ~= style then body:Hide() end
+    end
+    if not BODY_BUILD[style] then return false end
+    if bar.bodies[style] == nil then
+        local ok, body = pcall(BODY_BUILD[style], bar)
+        bar.bodies[style] = ok and body or false
+    end
+    local body = bar.bodies[style]
+    if not body then return false end
+    body:ClearAllPoints()
+    body:SetPoint("TOPLEFT", bar.inner, "TOPLEFT", -body.outset, body.outset)
+    body:SetPoint("BOTTOMRIGHT", bar.inner, "BOTTOMRIGHT", body.outset, -body.outset)
+    -- over the fill (as the cast bar's own frame art), under the text
+    body:SetFrameLevel(bar.inner:GetFrameLevel() + 2)
+    bar.over:SetFrameLevel(bar.inner:GetFrameLevel() + 3)
+    body:Show()
+    return true
+end
+
+local function HidePieces(p) for _, key in ipairs({ "left", "mid", "right" }) do p[key]:Hide() end end
+
 function addon:LayoutCastBarArt()
     if not bar then return end
     local db = DB()
     local h = math.max(1, bar.inner:GetHeight() or 1)
-    bar.background:SetColorTexture(0, 0, 0, (db.castBg or 100) / 100)
-    LayoutPieces(bar.border, bar.inner, NativeAtlas("Border", "ui-castingbar-frame"), CAST_CAP, h)
+    local style = db.castStyle or "castbar"
+    if style == "swing" and not (HasAtlas(SWING_FRAME) and HasAtlas(SWING_BG)) then style = "castbar" end
+    local bgAlpha = (db.castBg or 100) / 100
+
+    if style == "swing" then
+        StyleBody(nil)
+        bar.background:SetColorTexture(0, 0, 0, 0)
+        LayoutPieces(bar.bgArt, bar.inner, SWING_BG, SWING_CAP, h)
+        for _, key in ipairs({ "left", "mid", "right" }) do bar.bgArt[key]:SetAlpha(bgAlpha) end
+        LayoutPieces(bar.border, bar.inner, SWING_FRAME, SWING_CAP, h)
+    elseif style == "castbar" or not StyleBody(style) then
+        StyleBody(nil)
+        HidePieces(bar.bgArt)
+        bar.background:SetColorTexture(0, 0, 0, bgAlpha)
+        LayoutPieces(bar.border, bar.inner, NativeAtlas("Border", "ui-castingbar-frame"), CAST_CAP, h)
+    else
+        HidePieces(bar.bgArt)
+        HidePieces(bar.border)
+        bar.background:SetColorTexture(0, 0, 0, bgAlpha)
+    end
     local spark = NativeAtlas("Spark", "ui-castingbar-pip")
     if spark then bar.spark:SetAtlas(spark) else bar.spark:SetColorTexture(1, 1, 1, 0.8) end
     bar.spark:SetSize(math.max(2, h * 4 / 15), h + 6)
@@ -635,6 +707,73 @@ local function ApplySwingTimers()
 end
 
 -- ---------------------------------------------------------------------------
+-- Swing timers' visibility: "enemy" shows them (and the range strip, in the
+-- Forever Addons module) only with a living attackable target. Faded by
+-- alpha, never hidden: they're Edit Mode frames. On top of the game's own
+-- setting, which still hides them when it would.
+-- ---------------------------------------------------------------------------
+local function EnemyTarget()
+    return UnitExists("target") and UnitCanAttack("player", "target") and not UnitIsDeadOrGhost("target")
+end
+
+function addon:SwingTimersWanted()
+    local db = DB()
+    return not (db and db.swingShow == "enemy") or EnemyTarget() and true or false
+end
+
+local swingListeners = {}
+-- fn() runs whenever SwingTimersWanted may have changed (the range strip).
+function addon:OnSwingVisibility(fn) swingListeners[#swingListeners + 1] = fn end
+
+local fadedByUs = {}        -- [timer] = true while we hold it at alpha 0
+local alphaGuard = false
+local alphaHooked = {}
+
+local function ApplySwingVisibility()
+    local want = addon:SwingTimersWanted()
+    for _, name in ipairs(TIMERS) do
+        local timer = _G[name]
+        if timer then
+            if not alphaHooked[timer] then
+                alphaHooked[timer] = true
+                hooksecurefunc(timer, "SetAlpha", function(self)
+                    if alphaGuard or not fadedByUs[self] then return end
+                    alphaGuard = true
+                    self:SetAlpha(0)
+                    alphaGuard = false
+                end)
+            end
+            alphaGuard = true
+            if not want then
+                fadedByUs[timer] = true
+                timer:SetAlpha(0)
+            elseif fadedByUs[timer] then
+                fadedByUs[timer] = nil
+                timer:SetAlpha(1)
+            end
+            alphaGuard = false
+        end
+    end
+    for _, fn in ipairs(swingListeners) do addon:SafeCall(fn) end
+end
+
+local targetWatch = CreateFrame("Frame")
+targetWatch:RegisterEvent("PLAYER_TARGET_CHANGED")
+targetWatch:RegisterEvent("PLAYER_ENTERING_WORLD")
+pcall(targetWatch.RegisterUnitEvent, targetWatch, "UNIT_FLAGS", "target")
+pcall(targetWatch.RegisterUnitEvent, targetWatch, "UNIT_FACTION", "target")
+pcall(targetWatch.RegisterUnitEvent, targetWatch, "UNIT_HEALTH", "target")
+local lastWanted
+targetWatch:SetScript("OnEvent", function(_, event)
+    if not addon.ready then return end
+    local want = addon:SwingTimersWanted()
+    -- health changes often: only act when the answer changes
+    if event == "UNIT_HEALTH" and want == lastWanted then return end
+    lastWanted = want
+    addon:SafeCall(ApplySwingVisibility)
+end)
+
+-- ---------------------------------------------------------------------------
 function addon:ApplyBarStack()
     local db = DB()
     if not db then return end
@@ -655,6 +794,7 @@ function addon:ApplyBarStack()
     ApplyStrata()
     ApplyTexts()
     addon:SafeCall(ApplySwingTimers)
+    addon:SafeCall(ApplySwingVisibility)
 end
 
 -- The game sized or swapped its bars: dock and style again (next frame).
@@ -740,6 +880,14 @@ local function CastBarSection(page)
     page:Header("Cast Bar")
     page:Checkbox(Field("castBar", { label = "Cast Bar On The Stack", icon = "Spell_Holy_MagicalSentry",
         description = "Our own cast bar: always shown (solid black when idle), filling with the game's cast bar art while you cast, the spell's name and time left inside the bar. It starts where the stack would put it, above the status bars at their size." }))
+    page:Dropdown(Field("castStyle", { label = "Frame Style", icon = "INV_Fabric_Silk_02",
+        description = "The bar's frame. Cast Bar and Swing Timer keep their end caps' shape at any width and height; Swing Timer matches the swing timers and range strip. Dialog and Tooltip draw a thin border of that look around the bar.",
+        values = function() return {
+            { key = "castbar", label = "Cast Bar" },
+            { key = "swing", label = "Swing Timer" },
+            { key = "dialog", label = "Dialog" },
+            { key = "tooltip", label = "Tooltip" },
+        } end }))
     -- size
     page:Slider(Field("castWidth", { label = "Width", icon = "Ability_Warrior_Charge", min = 20, max = 2000, step = 1, format = "%d px",
         range = function() local w = HalfScreen(); return 20, w * 2 end,
@@ -844,6 +992,12 @@ end
 local function SwingTimerSection(page)
     page:Header("Swing Timers")
     page:Note("The game's swing timers (Main Hand and Ranged). Tweaks Forever's range strip docks under them and follows their width. Move them in Edit Mode.")
+    page:Dropdown(Field("swingShow", { label = "Show", icon = "Ability_Hunter_SniperShot",
+        description = "With An Enemy Targeted: the swing timers and the range strip appear only while you target a living enemy you can attack. The game's own swing timer setting still applies on top, so set it to always show for targeting alone to bring them up.",
+        values = function() return {
+            { key = "game", label = "The Game's Setting" },
+            { key = "enemy", label = "With An Enemy Targeted" },
+        } end }))
     page:Slider(Field("swingWidth", { label = "Width", icon = "Ability_Warrior_Charge", min = 0, max = 2000, step = 1, format = "%d px",
         range = function() local w = HalfScreen(); return 0, w * 2 end,
         description = "Both swing timers' width in pixels; the arrows step 1. 0: the game's width." }))

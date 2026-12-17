@@ -318,6 +318,24 @@ local function HasTarget()
     return UnitExists("target") and UnitCanAttack("player", "target") and true or false
 end
 
+-- The Bar Stack tab's swing timer Show "With An Enemy Targeted" fades the
+-- strip with the timers (alpha only; the strip keeps its own show/hide).
+local fadedByUs = false
+local alphaGuard = false
+
+local function ApplyFade()
+    local want = not core.SwingTimersWanted or core:SwingTimersWanted()
+    alphaGuard = true
+    if not want then
+        fadedByUs = true
+        strip:SetAlpha(0)
+    elseif fadedByUs then
+        fadedByUs = false
+        strip:SetAlpha(1)
+    end
+    alphaGuard = false
+end
+
 local function ApplyVisibility()
     if not strip then return end
     if DB().alwaysShow then
@@ -327,6 +345,7 @@ local function ApplyVisibility()
         strip:Hide()
         applying = false
     end
+    ApplyFade()
 end
 
 local function Adopt(frame, bandLabel)
@@ -360,6 +379,12 @@ local function Adopt(frame, bandLabel)
         if applying then return end
         theirHeight = height
         ApplyHeight()
+    end)
+    hooksecurefunc(strip, "SetAlpha", function(self)
+        if alphaGuard or not fadedByUs then return end
+        alphaGuard = true
+        self:SetAlpha(0)
+        alphaGuard = false
     end)
     -- New segments (art and names) appear as Tweaks Forever builds them.
     hooksecurefunc(strip, "Show", function()
@@ -464,6 +489,10 @@ local function ApplyQuestOverlay()
 end
 
 function part:OnLogin()
+    -- the Bar Stack tab's swing timer visibility (target changes) fades the strip too
+    if core.OnSwingVisibility then
+        core:OnSwingVisibility(function() if strip then ApplyVisibility() end end)
+    end
     -- The strip gets its segments with the first attackable target.
     finder:RegisterEvent("PLAYER_TARGET_CHANGED")
     finder:SetScript("OnEvent", function() C_Timer.After(0.1, TryFind) end)
