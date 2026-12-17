@@ -307,16 +307,44 @@ end
 
 -- One bar's buttons in the mini look, or back to the game's. Out of combat
 -- only (XpieuiTweaks.lua's ApplyTweaks, which calls this, never runs in it).
-function addon:ApplyMiniBar(bar, on, cfg)
-    -- Scale: fine steps on top of Edit Mode's (whose Icon Size jumps 10%).
-    -- The bar's own scale, which Edit Mode leaves alone; the game's kept to
-    -- go back to at 100.
-    local scale = cfg.scale or 100
-    if scale ~= 100 or bar.xpieBaseScale then
-        if not bar.xpieBaseScale then bar.xpieBaseScale = bar:GetScale() end
-        bar:SetScale(bar.xpieBaseScale * scale / 100)
-        if scale == 100 then bar.xpieBaseScale = nil end
+-- Scale: fine steps on top of Edit Mode's (whose Icon Size jumps 10%), on
+-- the bar's buttons. Not on the bar: the game sets the side bars' scale
+-- (MultiBarLeft, MultiBarRight) back to its own whenever a bar is shown or
+-- hidden (EditModeManager:UpdateRightActionBarPositions), in combat too,
+-- where ours can't be put back. Each button's own scale is kept to go back
+-- to at 100, and taken again when the game sets it.
+local scaling = false
+local scaleHooked = {}
+
+local function ScaleButtons(bar, scale)
+    -- earlier versions scaled the bar: give it back its own
+    if bar.xpieBaseScale then
+        bar:SetScale(bar.xpieBaseScale)
+        bar.xpieBaseScale = nil
     end
+    local buttons = type(bar.actionButtons) == "table" and bar.actionButtons or {}
+    scaling = true
+    for _, button in ipairs(buttons) do
+        if not scaleHooked[button] then
+            scaleHooked[button] = true
+            hooksecurefunc(button, "SetScale", function(self, value)
+                if scaling then return end
+                self.xpieBaseScale = nil      -- the game's new own scale
+                if InCombatLockdown() then addon.applyPending = true
+                else C_Timer.After(0, function() addon:ApplyAll() end) end
+            end)
+        end
+        if scale ~= 100 or button.xpieBaseScale then
+            if not button.xpieBaseScale then button.xpieBaseScale = button:GetScale() end
+            button:SetScale(button.xpieBaseScale * scale / 100)
+            if scale == 100 then button.xpieBaseScale = nil end
+        end
+    end
+    scaling = false
+end
+
+function addon:ApplyMiniBar(bar, on, cfg)
+    ScaleButtons(bar, cfg.scale or 100)
 
     local buttons = type(bar.actionButtons) == "table" and bar.actionButtons or {}
     -- the spacing between neighbours (Edit Mode's size and padding)
@@ -417,3 +445,4 @@ function addon:BuildActionBarsTab(page)
         end
     end
 end
+
