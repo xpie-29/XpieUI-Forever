@@ -546,7 +546,7 @@ end
 -- The selected frame and hover glow (white in Blizzard's art) are tinted
 -- Blizzard's gold, at the Tab Glow setting's strength.
 -- The chat art is 32px tall with the tab shape in its lower part; Zygor's tabs
--- are 20px, so only the art's bottom part shows, unscaled, sitting on the
+-- are 20px (Guide Tab Height: taller); the art shows whole, unscaled, sitting on the
 -- toolbar's gold header line. Zygor's own tab art, separators and backdrops
 -- are hidden, and ZGV.Tabs is hooked so new, moved and reselected tabs stay
 -- styled.
@@ -570,11 +570,13 @@ local function MakeTabTriple(button, kind, layer, sublevel, blend, gold)
     return triple
 end
 
+-- The art always whole and unscaled (its rounded top included), sitting on
+-- the tab's bottom: a tab shorter than the art lets it reach above the
+-- button (Guide Tab Height makes room for it under the header bar). Cutting
+-- the art to the button's height flattened the tab's top.
 local function LayoutTabTriple(triple, button)
-    local h = button:GetHeight()
-    if not h or h <= 0 or h > TAB_ART_HEIGHT then h = math.min(h and h > 0 and h or 20, TAB_ART_HEIGHT) end
-    local shown = h - TAB_BOTTOM_TRIM
-    local top = (TAB_ART_HEIGHT - h) / TAB_ART_HEIGHT
+    local shown = TAB_ART_HEIGHT - TAB_BOTTOM_TRIM
+    local top = 0
     local bottom = (TAB_ART_HEIGHT - TAB_BOTTOM_TRIM) / TAB_ART_HEIGHT
     local left, mid, right = triple[1], triple[2], triple[3]
     left:ClearAllPoints();  left:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", -2, TAB_BOTTOM_TRIM);   left:SetSize(16, shown)
@@ -1324,7 +1326,7 @@ function plugin:BuildSettings(page)
     page:Header("XpieUI Style")
     page:Checkbox({ key = "goldArrow", label = "Gold Waypoint Arrow", icon = "Ability_Marksmanship", description = "Use the XpieUI gold arrowhead as Zygor's arrow skin (also selectable as \"XpieUI Gold\" in Zygor's own options). Off returns to your previous arrow." })
     page:Slider({ key = "tabGlow", label = "Tab Glow", icon = "Spell_ChargePositive", description = "Strength of the gold glow on the selected guide tab and on a tab under the mouse.", min = 0, max = 100, step = 5, format = "%d%%" })
-    page:Slider({ key = "tabHeight", label = "Guide Tab Height", icon = "Spell_Nature_Earthquake", description = "How tall the guide tabs are (Zygor's: 20). They grow upward and the step list moves down to make room; the list's bottom stays put. The arrows step 1.", min = 20, max = 32, step = 1, format = "%d px" })
+    page:Slider({ key = "tabHeight", label = "Guide Tab Height", icon = "Spell_Nature_Earthquake", description = "How tall the guide tabs are (Zygor's: 20). They grow upward and the step list moves down to make room; the list's bottom stays put. The tab art is always drawn whole; about 27 fits it right under the header bar. The arrows step 1.", min = 20, max = 32, step = 1, format = "%d px" })
     page:Slider({ key = "stepAlpha", label = "Step Box Opacity", icon = "INV_Misc_Note_02", description = "Tint behind each guide step. Zygor's colours are kept (dark normal, green complete, red unavailable).", min = 0, max = 100, step = 5, format = "%d%%" })
 
     page:Header("Step List")
@@ -1400,6 +1402,20 @@ core:RegisterCommand("zygor", function()
     Edges("window", frame)
     Edges("title bar", c.TitleBar)
     Edges("tabs", frame.Border and frame.Border.TabContainer)
+    -- each guide tab: its button and our chat-tab art pieces
+    local Tabs = _G.ZGV.Tabs
+    for i, tab in pairs(Tabs and Tabs.Pool or {}) do
+        local b, skin = tab.Button, tabSkins[tab]
+        if b and b:IsShown() then
+            Edges(("tab %s%s"):format(tostring(i), tab.isActive and " (active)" or ""), b)
+            if skin and skin.bg then
+                local mid = skin.bg[2]
+                local _, t, _, b2 = mid:GetTexCoord()     -- upper-left y, lower-left y
+                core:Print(("    art: height %.1f shown %s, texcoord %.3f-%.3f, setting %s"):format(
+                    mid:GetHeight(), tostring(mid:IsShown()), t or -1, b2 or -1, tostring(plugin.db.tabHeight)))
+            end
+        end
+    end
     Edges("step list", c.Scroll)
     Edges("row", c.Toolbar)
     Edges("progress", c.ProgressBar or _G.ZGV.ProgressBar)
