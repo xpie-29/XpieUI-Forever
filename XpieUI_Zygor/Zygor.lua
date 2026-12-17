@@ -56,6 +56,7 @@ local plugin = core:RegisterPlugin("zygor", {
         listOpacity = 80,   -- step list box background, %
         listBorder  = 100,  -- step list box border, %
         tabGlow   = 25,     -- gold glow on the selected / hovered guide tab, %
+        tabHeight = 26,     -- guide tabs' height, px (Zygor's: 20); the tab strip grows with them
         hideWindow = false, -- the guide window kept open but unseen (Shortest Path Forever follows it)
         keepOpen   = true,  -- closing the window fades it instead (Shortest Path keeps following)
         panel     = PANEL_DEFAULTS,   -- deep-copied into the saved settings
@@ -595,6 +596,16 @@ local function ZygorTabArt(tab)
     return { tab.DecorLeft, tab.DecorMiddle, tab.DecorRight, tab.Separator }
 end
 
+-- Guide Tab Height: Zygor's tabs are 20 px in a 23 px strip that the step
+-- list box rises into, which left them squashed. Taller tabs grow upward
+-- from the strip's bottom, and the strip grows with them (LayOutRow), so
+-- the list moves down by as much. Only with the bottom row's layout (not
+-- with Zygor's upside-down window).
+local ZYGOR_TAB_HEIGHT = 20
+local function TabHeight()
+    return RowActive() and (plugin.db.tabHeight or 26) or nil
+end
+
 local function StyleTab(tab)
     local button = tab.Button
     if not button then return end
@@ -612,6 +623,9 @@ local function StyleTab(tab)
         if tab.ButtonsContainer then HookChrome(tab.ButtonsContainer) end
     end
     skin.on = true
+    if not skin.height then skin.height = button:GetHeight() end
+    local h = TabHeight() or skin.height
+    if math.abs(button:GetHeight() - h) > 0.5 then button:SetHeight(h) end
 
     for _, tx in pairs(ZygorTabArt(tab)) do tx:SetAlpha(0) end
     ClearBackdrop(button)
@@ -637,6 +651,7 @@ local function RestoreTab(tab)
     local skin = tabSkins[tab]
     if not (skin and skin.on) then return end
     skin.on = false
+    if skin.height and tab.Button then tab.Button:SetHeight(skin.height) end
     for _, triple in ipairs({ skin.bg, skin.sel, skin.hl }) do SetTripleShown(triple, false) end
     for _, tx in pairs(ZygorTabArt(tab)) do tx:SetAlpha(1) end
     if tab.Text and skin.font and skin.font[1] then
@@ -863,6 +878,9 @@ local function LayOutRow(frame)
     tabs:ClearAllPoints()
     tabs:SetPoint("TOPLEFT", titleBar, "BOTTOMLEFT", tl[3], -TAB_DROP)
     tabs:SetPoint("TOPRIGHT", titleBar, "BOTTOMRIGHT", br[3], -TAB_DROP)
+    -- the strip grows with Guide Tab Height (the tabs sit on its bottom)
+    if rowSaved.tabsHeight == nil then rowSaved.tabsHeight = tabs:GetHeight() end
+    tabs:SetHeight(rowSaved.tabsHeight + math.max(0, (plugin.db.tabHeight or 26) - ZYGOR_TAB_HEIGHT))
     local D = titleBar:GetHeight() + TAB_DROP + tabs:GetHeight() - LIST_RAISE
     local bottom = br[4] + (-tl[4]) - D - LIST_PAD
     scroll:ClearAllPoints()
@@ -923,6 +941,8 @@ end
 local function RestoreRow(frame)
     if not rowOn then return end
     rowOn = false
+    local strip = frame.Border and frame.Border.TabContainer
+    if strip and rowSaved.tabsHeight then strip:SetHeight(rowSaved.tabsHeight) end
     local toolbar = frame.Controls and frame.Controls.Toolbar
     if toolbar then
         if rowSaved.toolbarHeight then toolbar:SetHeight(rowSaved.toolbarHeight) end
@@ -1304,6 +1324,7 @@ function plugin:BuildSettings(page)
     page:Header("XpieUI Style")
     page:Checkbox({ key = "goldArrow", label = "Gold Waypoint Arrow", icon = "Ability_Marksmanship", description = "Use the XpieUI gold arrowhead as Zygor's arrow skin (also selectable as \"XpieUI Gold\" in Zygor's own options). Off returns to your previous arrow." })
     page:Slider({ key = "tabGlow", label = "Tab Glow", icon = "Spell_ChargePositive", description = "Strength of the gold glow on the selected guide tab and on a tab under the mouse.", min = 0, max = 100, step = 5, format = "%d%%" })
+    page:Slider({ key = "tabHeight", label = "Guide Tab Height", icon = "Spell_Nature_Earthquake", description = "How tall the guide tabs are (Zygor's: 20). They grow upward and the step list moves down to make room; the list's bottom stays put. The arrows step 1.", min = 20, max = 32, step = 1, format = "%d px" })
     page:Slider({ key = "stepAlpha", label = "Step Box Opacity", icon = "INV_Misc_Note_02", description = "Tint behind each guide step. Zygor's colours are kept (dark normal, green complete, red unavailable).", min = 0, max = 100, step = 5, format = "%d%%" })
 
     page:Header("Step List")
