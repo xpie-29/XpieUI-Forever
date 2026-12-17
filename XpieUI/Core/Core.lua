@@ -149,6 +149,7 @@ function addon:ApplyAll()
     self:SafeCall(self.ApplyAddonDrawer, self)
     self:SafeCall(self.ApplyBarStack, self)
     self:SafeCall(self.ApplyChat, self)
+    self:SafeCall(self.ApplyMinimap, self)
     self:SafeCall(self.ApplyArtPanels, self)
     for _, plugin in ipairs(self.plugins) do
         if plugin.Apply and self:IsPluginRunning(plugin) then
@@ -188,6 +189,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
             CopyDefaults(XpieUIDB, addon.defaults)
             XpieUIDB.barsProbe = nil   -- left by a 0.11 test build
             XpieUIDB.microProbe = nil  -- left by a Fishing test build
+            XpieUIDB.minimapProbe = nil -- left by the minimap test build
             addon:OnShellLoaded()
         else
             addon:OnOtherAddonLoaded(arg1)

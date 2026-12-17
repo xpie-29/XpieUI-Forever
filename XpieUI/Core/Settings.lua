@@ -144,6 +144,7 @@ local function BuildMainPage()
     addon:BuildActionBarsTab(page)
     addon:BuildBarStackTab(page)
     addon:BuildChatTab(page)
+    addon:BuildMinimapTab(page)
     page:Finish()
     return page
 end
