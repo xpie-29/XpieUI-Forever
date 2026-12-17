@@ -58,6 +58,7 @@ local plugin = core:RegisterPlugin("zygor", {
         tabGlow   = 25,     -- gold glow on the selected / hovered guide tab, %
         tabHeight = 26,     -- guide tabs' height, px (Zygor's: 20); the tab strip grows with them
         tabArt    = "panel", -- "panel": the settings window's tabs; "chat": Blizzard's chat tabs
+        tabTextY  = 0,      -- the tabs' text, icon and "+" moved up (+) or down (-), px
         hideWindow = false, -- the guide window kept open but unseen (Shortest Path Forever follows it)
         keepOpen   = true,  -- closing the window fades it instead (Shortest Path keeps following)
         panel     = PANEL_DEFAULTS,   -- deep-copied into the saved settings
@@ -609,6 +610,52 @@ local function TabHeight()
     return RowActive() and (plugin.db.tabHeight or 26) or nil
 end
 
+-- Tab Text Y Offset: the guide name, the tab's guide-type icon and the "+"
+-- button moved up (+) or down (-) together. Zygor anchors them itself (on
+-- every tab redraw); its points are kept as the base, ours added on top.
+local nudged = {}          -- [region] = { base = {points}, applied = {points} }
+
+local function ReadPoints(region)
+    local list = {}
+    for i = 1, region:GetNumPoints() do list[i] = { region:GetPoint(i) } end
+    return list
+end
+
+local function SamePoints(a, b)
+    if not (a and b) or #a ~= #b then return false end
+    for i = 1, #a do
+        for j = 1, 5 do
+            local x, y = a[i][j], b[i][j]
+            if type(x) == "number" and type(y) == "number" then
+                if math.abs(x - y) > 0.01 then return false end
+            elseif x ~= y then return false end
+        end
+    end
+    return true
+end
+
+local function PutPointsList(region, list)
+    region:ClearAllPoints()
+    for _, p in ipairs(list) do region:SetPoint(p[1], p[2], p[3], p[4], p[5]) end
+end
+
+local function NudgeY(region, dy)
+    if not region or region:GetNumPoints() == 0 then return end
+    local rec = nudged[region]
+    local cur = ReadPoints(region)
+    local base = (rec and SamePoints(cur, rec.applied)) and rec.base or cur
+    if (dy or 0) == 0 then
+        if rec then PutPointsList(region, base); nudged[region] = nil end
+        return
+    end
+    local applied = {}
+    for i, p in ipairs(base) do applied[i] = { p[1], p[2], p[3], p[4] or 0, (p[5] or 0) + dy } end
+    PutPointsList(region, applied)
+    nudged[region] = { base = base, applied = applied }
+end
+
+local function TextOffset() return XpieStyle() and (plugin.db.tabTextY or 0) or 0 end
+
 -- Tab Art "panel": the XpieUI settings window's tab art (Blizzard's
 -- MinimalTabTemplate, made for taller tabs than the chat tabs), as a
 -- mouse-less copy of that template behind each Zygor tab, sized to it. It
@@ -671,6 +718,9 @@ local function StyleTab(tab)
         SetTripleShown(skin.hl, true, glow)
     end
 
+    NudgeY(tab.Text, TextOffset())
+    if tab.Icon then NudgeY(tab.Icon, TextOffset()) end
+
     if tab.Text then
         if not skin.font then skin.font = { tab.Text:GetFont() } end
         local _, size, flags = tab.Text:GetFont()
@@ -687,6 +737,8 @@ local function RestoreTab(tab)
     if skin.height and tab.Button then tab.Button:SetHeight(skin.height) end
     for _, triple in ipairs({ skin.bg, skin.sel, skin.hl }) do SetTripleShown(triple, false) end
     if skin.panel then skin.panel:Hide() end
+    NudgeY(tab.Text, 0)
+    if tab.Icon then NudgeY(tab.Icon, 0) end
     for _, tx in pairs(ZygorTabArt(tab)) do tx:SetAlpha(1) end
     if tab.Text and skin.font and skin.font[1] then
         tab.Text:SetFont(skin.font[1], skin.font[2], skin.font[3] or "")
@@ -708,6 +760,7 @@ local function StyleAllTabs()
             restored = true
         end
     end
+    if Tabs.AddButton then NudgeY(Tabs.AddButton, TextOffset()) end
     -- Let Zygor repaint its own tab colours (backdrops, active tab, text).
     if restored and Tabs.ApplySkin then Tabs:ApplySkin() end
     restyling = false
@@ -1361,6 +1414,7 @@ function plugin:BuildSettings(page)
         description = "Settings Window: the guide tabs drawn like XpieUI's settings tabs (Blizzard's panel tabs), made to fill a taller tab. Chat Tab: Blizzard's chat tabs, a shorter shape (Tab Glow tints them).",
         values = function() return { { key = "panel", label = "Settings Window" }, { key = "chat", label = "Chat Tab" } } end })
     page:Slider({ key = "tabGlow", label = "Tab Glow", icon = "Spell_ChargePositive", description = "Strength of the gold glow on the selected guide tab and on a tab under the mouse.", min = 0, max = 100, step = 5, format = "%d%%" })
+    page:Slider({ key = "tabTextY", label = "Tab Text Y Offset", icon = "Spell_Magic_FeatherFall", description = "Moves the guide tabs' name, their small guide icon and the + button up (+) or down (-) together. The arrows step 1.", min = -10, max = 10, step = 1, format = "%d" })
     page:Slider({ key = "tabHeight", label = "Guide Tab Height", icon = "Spell_Nature_Earthquake", description = "How tall the guide tabs are (Zygor's: 20). They grow upward and the step list moves down to make room; the list's bottom stays put. The tab art is always drawn whole; about 27 fits it right under the header bar. The arrows step 1.", min = 20, max = 32, step = 1, format = "%d px" })
     page:Slider({ key = "stepAlpha", label = "Step Box Opacity", icon = "INV_Misc_Note_02", description = "Tint behind each guide step. Zygor's colours are kept (dark normal, green complete, red unavailable).", min = 0, max = 100, step = 5, format = "%d%%" })
 
