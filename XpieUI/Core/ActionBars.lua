@@ -20,8 +20,8 @@ local _, addon = ...
 addon.ACTION_BARS = {
     { name = "MultiBarBottomLeft",  number = 2 },
     { name = "MultiBarBottomRight", number = 3 },
-    { name = "MultiBarRight",       number = 4 },
-    { name = "MultiBarLeft",        number = 5 },
+    { name = "MultiBarRight",       number = 4, sideBar = true },
+    { name = "MultiBarLeft",        number = 5, sideBar = true },
     { name = "MultiBar5",           number = 6 },
     { name = "MultiBar6",           number = 7 },
     { name = "MultiBar7",           number = 8 },
@@ -382,6 +382,10 @@ function addon:BuildActionBarsTab(page)
         if _G[entry.name] then
             local function Cfg() return addon:ActionBarConfig(entry.name) end
             page:Header(("Action Bar %d"):format(entry.number))
+            if entry.sideBar then
+                -- the game resets the right-side bars' scale on every bar show or hide (combat too)
+                page:Note("|cffff8040Don't use this bar for the Mini Menu Look or Scale.|r The game puts the right-side bars (4 and 5) back to their own size whenever a bar shows or hides, in combat too, where XpieUI can't set them again. Use bar 6, 7 or 8 for a mini or scaled bar.")
+            end
             page:Checkbox({ label = "Show Bar", icon = "INV_Misc_Book_09",
                 description = "The game's own setting (Options > Action Bars), set from here.",
                 get = function() return GetBarShown(entry) end,
