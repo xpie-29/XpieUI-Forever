@@ -295,24 +295,94 @@ end
 
 local function Coords(x, y) return ("|cffffffff(%.1f, %.1f)|r"):format(x, y) end
 
--- The last line's right text (a dungeon's coordinates) one size smaller.
--- GameTooltip's lines are everyone's: RestoreSmall puts their font back.
-local smallLines = {}
+-- ---------------------------------------------------------------------------
+-- Tables in the tooltip: a tooltip line has only a left and a right text, so
+-- each row is a blank line with our own font strings laid over it in
+-- columns. Every column but the last is left-justified and as wide as its
+-- widest cell; the last is right-justified on the tooltip's right edge.
+-- ---------------------------------------------------------------------------
+local GAP = 12
+local cells, cellsUsed = {}, 0
+local measure
+local cellsHooked = false
 
-local function SmallRight(tip)
-    local n = tip:NumLines()
-    local fs = _G["GameTooltipTextRight" .. n]
-    if fs and GameTooltipTextSmall then
-        smallLines[#smallLines + 1] = fs
-        fs:SetFontObject(GameTooltipTextSmall)
-    end
+local function HideCells()
+    for i = 1, #cells do cells[i]:Hide() end
+    cellsUsed = 0
 end
 
-local function RestoreSmall()
-    for i, fs in ipairs(smallLines) do
-        fs:SetFontObject(GameTooltipText)
-        smallLines[i] = nil
+local function Cell(tip, font)
+    cellsUsed = cellsUsed + 1
+    local fs = cells[cellsUsed]
+    if not fs then
+        fs = tip:CreateFontString(nil, "ARTWORK")
+        cells[cellsUsed] = fs
     end
+    fs:SetFontObject(font)
+    fs:SetTextColor(1, 1, 1)
+    fs:ClearAllPoints()
+    fs:Show()
+    return fs
+end
+
+local function TextWidth(tip, font, text)
+    if not measure then
+        measure = tip:CreateFontString(nil, "ARTWORK")
+        measure:Hide()
+    end
+    measure:SetFontObject(font)
+    measure:SetText(text)
+    return measure.GetUnboundedStringWidth and measure:GetUnboundedStringWidth() or measure:GetStringWidth()
+end
+
+-- rows: { { text, text, ... } }, fonts: one font object per column; a column
+-- that's nil in every row is left out. Returns the table's width.
+local function AddTable(tip, rows, fonts)
+    if not cellsHooked then
+        cellsHooked = true
+        tip:HookScript("OnHide", HideCells)
+    end
+    local ncol = #fonts
+    local used, widths = {}, {}
+    for c = 1, ncol do
+        widths[c] = 0
+        for _, row in ipairs(rows) do
+            if row[c] then
+                used[c] = true
+                widths[c] = math.max(widths[c], TextWidth(tip, fonts[c], row[c]))
+            end
+        end
+    end
+    local last = ncol
+    while last > 1 and not used[last] do last = last - 1 end
+    local total = widths[last]
+    for c = 1, last - 1 do
+        if used[c] then total = total + widths[c] + GAP end
+    end
+    for _, row in ipairs(rows) do
+        tip:AddDoubleLine(" ", " ")
+        local n = tip:NumLines()
+        local left, right = _G["GameTooltipTextLeft" .. n], _G["GameTooltipTextRight" .. n]
+        local x = 0
+        for c = 1, last - 1 do
+            if used[c] then
+                if row[c] then
+                    local fs = Cell(tip, fonts[c])
+                    fs:SetJustifyH("LEFT")
+                    fs:SetText(row[c])
+                    fs:SetPoint("LEFT", left, "LEFT", x, 0)
+                end
+                x = x + widths[c] + GAP
+            end
+        end
+        if row[last] then
+            local fs = Cell(tip, fonts[last])
+            fs:SetJustifyH("RIGHT")
+            fs:SetText(row[last])
+            fs:SetPoint("RIGHT", right, "RIGHT", 0, 0)
+        end
+    end
+    return total
 end
 
 local function DungeonName(d)
@@ -431,8 +501,8 @@ end
 
 local tipSized = false
 
--- Centred above the header and at least as wide as it.
-local function PlaceTooltip(tip, btn)
+-- Centred above the header, at least as wide as it and as the widest table.
+local function PlaceTooltip(tip, btn, contentMin)
     local left, right = HeaderSpan(btn)
     if not (left and right) then return end
     local ratio = btn:GetEffectiveScale() / tip:GetEffectiveScale()
@@ -442,17 +512,15 @@ local function PlaceTooltip(tip, btn)
     local want = (right - left) * ratio
     if tip.SetMinimumWidth then
         -- the minimum is the text area's; grow it by what the frame lacks
-        tip:SetMinimumWidth(0)
+        local m = contentMin or 0
+        tip:SetMinimumWidth(m)
         tip:Show()
-        local lack = want - tip:GetWidth()
-        if lack > 0.5 then
-            tip:SetMinimumWidth(math.max(0, tip:GetWidth() - 20) + lack)
+        for _ = 1, 2 do
+            local lack = want - tip:GetWidth()
+            if lack <= 0.5 then break end
+            m = math.max(m, tip:GetWidth() - 20) + lack
+            tip:SetMinimumWidth(m)
             tip:Show()
-            lack = want - tip:GetWidth()
-            if math.abs(lack) > 0.5 then
-                tip:SetMinimumWidth(math.max(0, tip:GetWidth() - 20) + lack)
-                tip:Show()
-            end
         end
         tipSized = true
     end
@@ -461,7 +529,7 @@ end
 local function BuildTooltip(owner)
     local db = DB()
     local tip = GameTooltip
-    RestoreSmall()
+    HideCells()
     tip:SetOwner(owner, "ANCHOR_NONE")
     tip:ClearLines()
 
@@ -496,33 +564,40 @@ local function BuildTooltip(owner)
         end
     end
 
+    -- name | zone | coordinates (small) | level range (right edge)
+    local fonts = { GameTooltipText, GameTooltipText, GameTooltipTextSmall or GameTooltipText, GameTooltipText }
+    local tableWidth = 0
+
     if db.tipZoneDungeons and zoneMap then
-        local first = true
+        local rows = {}
         for _, d in ipairs(DUNGEONS) do
             for _, at in ipairs(d.at) do
                 if at[1] == zoneMap then
-                    if first then Section(tip, "Dungeons In " .. ZoneName(zoneMap)); first = false end
-                    tip:AddDoubleLine(DungeonName(d) .. "  " .. RangeText(d.lo, d.hi), Coords(at[2], at[3]), 1, 1, 1, 1, 1, 1)
-                    SmallRight(tip)
+                    rows[#rows + 1] = { DungeonName(d), nil, Coords(at[2], at[3]), RangeText(d.lo, d.hi) }
                     break
                 end
             end
+        end
+        if #rows > 0 then
+            Section(tip, "Dungeons In " .. ZoneName(zoneMap))
+            tableWidth = math.max(tableWidth, AddTable(tip, rows, fonts))
         end
     end
 
     if db.tipLevelDungeons then
         local level = UnitLevel("player")
-        local shown = 0
+        local rows = {}
         for _, d in ipairs(DUNGEONS) do
-            if shown >= db.dungeonCount then break end
+            if #rows >= db.dungeonCount then break end
             if d.hi >= level then
-                if shown == 0 then Section(tip, "Dungeons For Your Level") end
-                shown = shown + 1
                 local at = d.at[1]
-                tip:AddDoubleLine(("%s  |cffb0b0b0%s|r  %s"):format(DungeonName(d), ZoneName(at[1]), RangeText(d.lo, d.hi)),
-                    Coords(at[2], at[3]), 1, 1, 1, 1, 1, 1)
-                SmallRight(tip)
+                rows[#rows + 1] = { DungeonName(d), "|cffb0b0b0" .. ZoneName(at[1]) .. "|r",
+                    Coords(at[2], at[3]), RangeText(d.lo, d.hi) }
             end
+        end
+        if #rows > 0 then
+            Section(tip, "Dungeons For Your Level")
+            tableWidth = math.max(tableWidth, AddTable(tip, rows, fonts))
         end
     end
 
@@ -541,7 +616,7 @@ local function BuildTooltip(owner)
         tip:AddDoubleLine("Right-Click", "Coordinates To Chat", GREY[1], GREY[2], GREY[3], GREY[1], GREY[2], GREY[3])
     end
     tip:Show()
-    PlaceTooltip(tip, owner)
+    PlaceTooltip(tip, owner, tableWidth)
 end
 
 local function CoordsToChat()
@@ -573,7 +648,7 @@ local function HookTooltip(btn)
     end)
     -- GameTooltip is everyone's: give its minimum width back.
     btn:HookScript("OnLeave", function()
-        RestoreSmall()
+        HideCells()
         if tipSized and GameTooltip.SetMinimumWidth then
             GameTooltip:SetMinimumWidth(0)
             tipSized = false
