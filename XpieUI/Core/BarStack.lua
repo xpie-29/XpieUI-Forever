@@ -32,6 +32,7 @@ addon.defaults.barStack = {
     -- castX, castY, castWidth, castHeight: its centre from the screen's and
     -- its size, set the first time from where the stack would put it
     castBg       = 100,      -- background (solid black) opacity, %
+    castShow     = "always",  -- always | casting (only while a cast is up)
     castStyle    = "castbar", -- its frame: castbar | swing (the swing timers') | dialog | tooltip
     swingShow    = "game",   -- swing timers and range strip: "game" (the game's setting) or "enemy"
     castTextX    = 0,        -- the name and time, nudged inside the bar
@@ -185,12 +186,21 @@ local function SetFill(kind)
     end
 end
 
+-- Show "casting": the bar only while a cast is up (and its finished or
+-- failed hold). Faded by alpha, not hidden: hidden, its OnUpdate (the
+-- fill and the hold's end) would stop.
+local function ShowFor(state)
+    local db = DB()
+    bar:SetAlpha((db and db.castShow == "casting" and state == "idle") and 0 or 1)
+end
+
 local function Idle()
     cast.state = "idle"
     bar.status:Hide()
     bar.spark:Hide()
     bar.name:SetText("")
     bar.time:SetText("")
+    ShowFor("idle")
 end
 
 local function CastInfo()
@@ -210,6 +220,7 @@ local function StartCast()
     bar.name:SetText(name)
     bar.status:Show()
     bar.spark:Show()
+    ShowFor(cast.state)
 end
 
 local function EndCast(failed, text)
@@ -812,6 +823,7 @@ function addon:ApplyBarStack()
         StyleFont(bar.name, db.castFont)
         StyleFont(bar.time, db.castFont)
         bar:Show()
+        ShowFor(cast.state)
     elseif bar then
         bar:Hide()
     end
@@ -904,7 +916,13 @@ local function HalfScreen() return math.floor(UIParent:GetWidth() / 2), math.flo
 local function CastBarSection(page)
     page:Header("Cast Bar")
     page:Checkbox(Field("castBar", { label = "Cast Bar On The Stack", icon = "Spell_Holy_MagicalSentry",
-        description = "Our own cast bar: always shown (solid black when idle), filling with the game's cast bar art while you cast, the spell's name and time left inside the bar. It starts where the stack would put it, above the status bars at their size." }))
+        description = "Our own cast bar (shown always or only while casting, below; idle it's its background), filling with the game's cast bar art while you cast, the spell's name and time left inside the bar. It starts where the stack would put it, above the status bars at their size." }))
+    page:Dropdown(Field("castShow", { label = "Show", icon = "Ability_Hunter_EagleEye",
+        description = "Only While Casting: the bar appears as a cast or channel starts and goes once it ends (after showing a finished or interrupted cast for a moment). Always: shown all the time, its background when idle.",
+        values = function() return {
+            { key = "always", label = "Always" },
+            { key = "casting", label = "Only While Casting" },
+        } end }))
     page:Dropdown(Field("castStyle", { label = "Frame Style", icon = "INV_Fabric_Silk_02",
         description = "The bar's frame. Cast Bar and Swing Timer keep their end caps' shape at any width and height; Swing Timer matches the swing timers and range strip. Dialog and Tooltip draw a thin border of that look around the bar.",
         values = function() return {
