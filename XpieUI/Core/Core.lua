@@ -190,7 +190,6 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
             XpieUIDB.barsProbe = nil   -- left by a 0.11 test build
             XpieUIDB.microProbe = nil  -- left by a Fishing test build
             XpieUIDB.minimapProbe = nil -- left by the minimap test build
-            XpieUIDB.scaleProbe = nil   -- left by the action bar scale test build
             addon:OnShellLoaded()
         else
             addon:OnOtherAddonLoaded(arg1)
