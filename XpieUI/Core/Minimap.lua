@@ -293,7 +293,27 @@ local function ZoneMapOf(mapID)
     return mapID
 end
 
-local function Coords(x, y) return ("|cffffffff%.1f, %.1f|r"):format(x, y) end
+local function Coords(x, y) return ("|cffffffff(%.1f, %.1f)|r"):format(x, y) end
+
+-- The last line's right text (a dungeon's coordinates) one size smaller.
+-- GameTooltip's lines are everyone's: RestoreSmall puts their font back.
+local smallLines = {}
+
+local function SmallRight(tip)
+    local n = tip:NumLines()
+    local fs = _G["GameTooltipTextRight" .. n]
+    if fs and GameTooltipTextSmall then
+        smallLines[#smallLines + 1] = fs
+        fs:SetFontObject(GameTooltipTextSmall)
+    end
+end
+
+local function RestoreSmall()
+    for i, fs in ipairs(smallLines) do
+        fs:SetFontObject(GameTooltipText)
+        smallLines[i] = nil
+    end
+end
 
 local function DungeonName(d)
     return d.raid and (d.name .. " |cffff8040(" .. (RAID or "Raid") .. ")|r") or d.name
@@ -441,6 +461,7 @@ end
 local function BuildTooltip(owner)
     local db = DB()
     local tip = GameTooltip
+    RestoreSmall()
     tip:SetOwner(owner, "ANCHOR_NONE")
     tip:ClearLines()
 
@@ -481,7 +502,8 @@ local function BuildTooltip(owner)
             for _, at in ipairs(d.at) do
                 if at[1] == zoneMap then
                     if first then Section(tip, "Dungeons In " .. ZoneName(zoneMap)); first = false end
-                    tip:AddDoubleLine(DungeonName(d), Coords(at[2], at[3]) .. "  " .. RangeText(d.lo, d.hi), 1, 1, 1, 1, 1, 1)
+                    tip:AddDoubleLine(DungeonName(d) .. "  " .. RangeText(d.lo, d.hi), Coords(at[2], at[3]), 1, 1, 1, 1, 1, 1)
+                    SmallRight(tip)
                     break
                 end
             end
@@ -497,9 +519,9 @@ local function BuildTooltip(owner)
                 if shown == 0 then Section(tip, "Dungeons For Your Level") end
                 shown = shown + 1
                 local at = d.at[1]
-                tip:AddDoubleLine(DungeonName(d),
-                    ("|cffb0b0b0%s|r %s  %s"):format(ZoneName(at[1]), Coords(at[2], at[3]), RangeText(d.lo, d.hi)),
-                    1, 1, 1, 1, 1, 1)
+                tip:AddDoubleLine(("%s  |cffb0b0b0%s|r  %s"):format(DungeonName(d), ZoneName(at[1]), RangeText(d.lo, d.hi)),
+                    Coords(at[2], at[3]), 1, 1, 1, 1, 1, 1)
+                SmallRight(tip)
             end
         end
     end
@@ -551,6 +573,7 @@ local function HookTooltip(btn)
     end)
     -- GameTooltip is everyone's: give its minimum width back.
     btn:HookScript("OnLeave", function()
+        RestoreSmall()
         if tipSized and GameTooltip.SetMinimumWidth then
             GameTooltip:SetMinimumWidth(0)
             tipSized = false
