@@ -7,12 +7,14 @@
 --                one, so they follow it. Grow From picks the end that stays
 --                put. The bar's art (StateTexture) fills the button.
 --   Tooltip      hovering it lists the zone, coordinates, home, PvP status,
---                zone levels, dungeons in the zone and for your level (with
---                entrance coordinates where the game has them), professions.
+--                zone levels, gathering skill, dungeons in the zone and for
+--                your level (zone, entrance coordinates, level range),
+--                professions. Centred above the header (tracking button to
+--                calendar) and at least as wide.
 --   Right-click  your coordinates into the chat box (not sent).
 -- A left-click still opens the world map (the game's own OnClick). Our own
--- code and data; zone levels come from the game when it has them (Forever
--- returns 0), else the table below.
+-- code; the zone and dungeon tables are WoW Forever phase 1 figures (the
+-- game has no zone levels or dungeon entrances on Forever).
 
 local _, addon = ...
 
@@ -22,6 +24,7 @@ addon.defaults.minimap = {
     grow = "center",        -- center | left (right end stays) | right (left end stays)
     tooltip = true,
     tipLevels = true,
+    tipGathering = true,
     tipZoneDungeons = true,
     tipLevelDungeons = true,
     tipProfessions = true,
@@ -117,58 +120,89 @@ ApplyWidth = function()
 end
 
 -- ---------------------------------------------------------------------------
--- Zone levels (the game's C_Map.GetMapLevels returns 0 on Forever)
+-- Zones (the game's C_Map.GetMapLevels returns 0 on Forever): level range
+-- and gathering skill per zone, WoW Forever phase 1. herb/mine/skin: the
+-- skill range of the zone's nodes and beasts; fish: the skill at which no
+-- fish get away. Text as shown; its first number (or a-b) colours it
+-- against your own skill.
 -- ---------------------------------------------------------------------------
--- [uiMapID] = { min, max }: the classic zones' usual level ranges.
-local ZONE_LEVELS = {
+local ZONES = {
+    -- WoW Forever's own
+    [2521] = { 1, 12, herb = "1-70", mine = "1-65", skin = "1-60", fish = "25" },                       -- Zephras Isle
+    [2548] = { 35, 45, herb = "160-235", mine = "125-230", skin = "175-225", fish = "225" },             -- Riverglades
+    [2652] = { 41, 45, herb = "185-250", mine = "175-245", skin = "205-225", fish = "225-300" },         -- Shen'dralas
+    [2482] = { 55, 60, herb = "270-300", mine = "245-300", skin = "275-300", fish = "330-425 (lures, gear)" }, -- Mount Hyjal
     -- Eastern Kingdoms
-    [1426] = { 1, 10 },  [1429] = { 1, 10 },  [1420] = { 1, 10 },     -- Dun Morogh, Elwynn, Tirisfal
-    [1432] = { 10, 20 }, [1421] = { 10, 20 }, [1436] = { 10, 20 },    -- Loch Modan, Silverpine, Westfall
-    [1433] = { 15, 25 }, [1431] = { 18, 30 },                         -- Redridge, Duskwood
-    [1424] = { 20, 30 }, [1437] = { 20, 30 },                         -- Hillsbrad, Wetlands
-    [1416] = { 30, 40 }, [1417] = { 30, 40 }, [1434] = { 30, 45 },    -- Alterac, Arathi, Stranglethorn
-    [1418] = { 35, 45 }, [1435] = { 35, 45 },                         -- Badlands, Swamp of Sorrows
-    [1425] = { 40, 50 }, [1427] = { 43, 50 }, [1419] = { 45, 55 },    -- Hinterlands, Searing Gorge, Blasted Lands
-    [1428] = { 50, 58 }, [1422] = { 51, 58 }, [1423] = { 53, 60 },    -- Burning Steppes, W/E Plaguelands
-    [1430] = { 55, 60 },                                              -- Deadwind Pass
+    [1426] = { 1, 12, herb = "1-70", mine = "1-65", skin = "1-60", fish = "25" },                       -- Dun Morogh
+    [1429] = { 1, 12, herb = "1-70", mine = "1-65", skin = "1-60", fish = "25" },                       -- Elwynn Forest
+    [1420] = { 1, 12, herb = "1-70", mine = "1-65", skin = "1-60", fish = "25" },                       -- Tirisfal Glades
+    [1432] = { 10, 20, herb = "15-115", mine = "1-125", skin = "50-100", fish = "75" },                 -- Loch Modan
+    [1421] = { 10, 20, herb = "15-115", mine = "1-125", skin = "50-100", fish = "75" },                 -- Silverpine Forest
+    [1436] = { 10, 20, herb = "15-115", mine = "1-125", skin = "50-100", fish = "75" },                 -- Westfall
+    [1433] = { 15, 25, herb = "50-125", mine = "65-125", skin = "75-125", fish = "75" },                -- Redridge Mountains
+    [1431] = { 18, 30, herb = "70-160", mine = "65-155", skin = "90-150", fish = "150" },               -- Duskwood
+    [1437] = { 20, 30, herb = "70-170", mine = "65-170", skin = "100-150", fish = "150" },              -- Wetlands
+    [1424] = { 20, 30, herb = "70-170", mine = "65-170", skin = "100-150", fish = "150" },              -- Hillsbrad Foothills
+    [1416] = { 30, 40, herb = "115-205", mine = "125-230", skin = "150-200", fish = "225" },            -- Alterac Mountains
+    [1417] = { 30, 40, herb = "115-205", mine = "125-230", skin = "150-200", fish = "225" },            -- Arathi Highlands
+    [1434] = { 30, 45, herb = "85-235", mine = "65-230", skin = "150-225", fish = "225 (300 coast)" },  -- Stranglethorn Vale
+    [1418] = { 35, 45, herb = "160-235", mine = "125-245", skin = "175-225", fish = "No water" },       -- Badlands
+    [1435] = { 35, 45, herb = "160-235", mine = "125-230", skin = "175-225", fish = "225" },            -- Swamp of Sorrows
+    [1425] = { 40, 50, herb = "185-270", mine = "175-275", skin = "200-250", fish = "300" },            -- The Hinterlands
+    [1427] = { 43, 50, herb = "205-250", mine = "175-275 (Dark Iron 230)", skin = "215-250", fish = "No water" }, -- Searing Gorge
+    [1419] = { 45, 55, herb = "220-285", mine = "175-275", skin = "225-275", fish = "No water" },       -- Blasted Lands
+    [1428] = { 50, 58, herb = "230-300", mine = "175-300 (Dark Iron 230)", skin = "250-290", fish = "330" }, -- Burning Steppes
+    [1422] = { 51, 58, herb = "220-300", mine = "245-300", skin = "255-290", fish = "300" },            -- Western Plaguelands
+    [1423] = { 53, 60, herb = "220-300", mine = "245-300", skin = "265-300", fish = "330-425" },        -- Eastern Plaguelands
+    [1430] = { 55, 60, herb = "None", mine = "None", skin = "275-300", fish = "330" },                  -- Deadwind Pass
     -- Kalimdor
-    [1411] = { 1, 10 },  [1412] = { 1, 10 },  [1438] = { 1, 10 },     -- Durotar, Mulgore, Teldrassil
-    [1439] = { 10, 20 }, [1413] = { 10, 25 },                         -- Darkshore, The Barrens
-    [1442] = { 15, 27 }, [1440] = { 18, 30 }, [1441] = { 25, 35 },    -- Stonetalon, Ashenvale, Thousand Needles
-    [1443] = { 30, 40 }, [1445] = { 35, 45 },                         -- Desolace, Dustwallow
-    [1444] = { 40, 50 }, [1446] = { 40, 50 }, [1447] = { 45, 55 },    -- Feralas, Tanaris, Azshara
-    [1448] = { 48, 55 }, [1449] = { 48, 55 },                         -- Felwood, Un'Goro
-    [1451] = { 55, 60 }, [1452] = { 55, 60 },                         -- Silithus, Winterspring
-    -- WoW Forever
-    [2521] = { 1, 12 },  [2548] = { 35, 45 },                         -- Zephras Isle, Riverglades
-    [2652] = { 41, 45 }, [2482] = { 55, 60 },                         -- Shen'dralas, Mount Hyjal
+    [1411] = { 1, 12, herb = "1-70", mine = "1-65", skin = "1-60", fish = "25" },                       -- Durotar
+    [1412] = { 1, 12, herb = "1-70", mine = "1-65", skin = "1-60", fish = "25" },                       -- Mulgore
+    [1438] = { 1, 12, herb = "1-70", mine = "No nodes", skin = "1-60", fish = "25" },                   -- Teldrassil
+    [1439] = { 10, 20, herb = "15-115", mine = "1-125", skin = "50-100", fish = "75" },                 -- Darkshore
+    [1413] = { 10, 25, herb = "15-125", mine = "1-125", skin = "50-125", fish = "75 (150 coast)" },     -- The Barrens
+    [1442] = { 15, 27, herb = "50-150", mine = "65-170", skin = "75-135", fish = "150" },               -- Stonetalon Mountains
+    [1440] = { 18, 30, herb = "70-160", mine = "65-155", skin = "90-150", fish = "150" },               -- Ashenvale
+    [1441] = { 25, 35, herb = "100-185", mine = "65-175", skin = "125-175", fish = "225" },             -- Thousand Needles
+    [1443] = { 30, 40, herb = "115-220", mine = "125-230", skin = "150-200", fish = "225" },            -- Desolace
+    [1445] = { 35, 45, herb = "150-235", mine = "125-230", skin = "175-225", fish = "225" },            -- Dustwallow Marsh
+    [1444] = { 40, 50, herb = "185-270", mine = "175-275", skin = "200-250", fish = "300" },            -- Feralas
+    [1446] = { 40, 50, herb = "205-250", mine = "175-275", skin = "200-250", fish = "300" },            -- Tanaris
+    [1447] = { 45, 55, herb = "210-285", mine = "175-300", skin = "225-275", fish = "300 (425 Bay of Storms)" }, -- Azshara
+    [1448] = { 48, 55, herb = "230-290", mine = "175-300", skin = "240-275", fish = "300" },            -- Felwood
+    [1449] = { 48, 55, herb = "235-290", mine = "245-300", skin = "240-275", fish = "300" },            -- Un'Goro Crater
+    [1450] = { 50, 60, herb = "235-290", mine = "No nodes", skin = "250-300", fish = "300" },           -- Moonglade
+    [1452] = { 53, 60, herb = "250-300", mine = "245-300", skin = "265-300", fish = "330" },            -- Winterspring
+    [1451] = { 55, 60, herb = "260-300", mine = "245-300", skin = "275-300", fish = "No water" },       -- Silithus
 }
 
--- The same by name, in case a client gives a zone another map ID.
-local ZONE_LEVELS_BY_NAME = {
-    ["Zephras Isle"] = { 1, 12 },
-    ["Riverglades"] = { 35, 45 },
-    ["Shen'dralas"] = { 41, 45 },
-    ["Mount Hyjal"] = { 55, 60 },
-    ["Hyjal"] = { 55, 60 },
+-- Forever's zones by name too, in case a client gives one another map ID.
+local ZONES_BY_NAME = {
+    ["Zephras Isle"] = ZONES[2521], ["Riverglades"] = ZONES[2548],
+    ["Shen'dralas"] = ZONES[2652], ["Mount Hyjal"] = ZONES[2482], ["Hyjal"] = ZONES[2482],
 }
 
-local function ZoneLevels(mapID)
+-- The zone's entry, climbing out of towns and caves to their zone.
+local function ZoneData(mapID)
     local id, guard = mapID, 0
     while id and id ~= 0 and guard < 6 do
         guard = guard + 1
-        if C_Map.GetMapLevels then
-            local ok, lo, hi = pcall(C_Map.GetMapLevels, id)
-            if ok and lo and hi and lo > 0 and hi > 0 then return lo, hi end
-        end
-        if ZONE_LEVELS[id] then return ZONE_LEVELS[id][1], ZONE_LEVELS[id][2] end
+        if ZONES[id] then return ZONES[id] end
         local info = C_Map.GetMapInfo(id)
-        local named = info and ZONE_LEVELS_BY_NAME[info.name]
-        if named then return named[1], named[2] end
-        -- only climb out of sub-maps (towns, caves) to their zone
+        local named = info and ZONES_BY_NAME[info.name]
+        if named then return named end
         if not info or (Enum.UIMapType and info.mapType <= Enum.UIMapType.Zone) then break end
         id = info.parentMapID
     end
+end
+
+local function ZoneLevels(mapID)
+    if C_Map.GetMapLevels and mapID then
+        local ok, lo, hi = pcall(C_Map.GetMapLevels, mapID)
+        if ok and lo and hi and lo > 0 and hi > 0 then return lo, hi end
+    end
+    local z = ZoneData(mapID)
+    if z then return z[1], z[2] end
 end
 
 local function LevelColor(level)
@@ -180,71 +214,147 @@ local function Hex(c)
     return ("ff%02x%02x%02x"):format((c.r or 1) * 255, (c.g or 1) * 255, (c.b or 1) * 255)
 end
 
+-- Coloured like quest levels: the range's low end above you, its high end
+-- below you, your own level inside it.
 local function RangeText(lo, hi)
-    local mid = (lo + hi) / 2
-    local c = LevelColor(UnitLevel("player") > hi and hi or (UnitLevel("player") < lo and lo or mid))
+    local level = UnitLevel("player")
+    local c = LevelColor(level < lo and lo or (level > hi and hi or level))
     return ("|c%s%s|r"):format(Hex(c), lo == hi and tostring(lo) or (lo .. "-" .. hi))
 end
 
 -- ---------------------------------------------------------------------------
--- Dungeons: the dungeon finder's list (names, recommended level) and the
--- dungeon entrances the world map shows (zone and position), joined by name.
+-- Dungeons and raids (WoW Forever, phase 1): level range and entrance. The
+-- game has no dungeon entrances on Forever (GetDungeonEntrancesForMap
+-- returns none), so they're listed here. at = { uiMapID, x, y }, the first
+-- the main entrance; others (another side of a mountain) also count for
+-- Dungeons In This Zone.
 -- ---------------------------------------------------------------------------
-local dungeons          -- list of { name, level, raid }
-local entrances         -- [lower-case name] = { mapID, zone, x, y }
-local entranceCount = 0
+local DUNGEONS = {
+    -- WoW Forever's own
+    { name = "Hall of Thanes", lo = 13, hi = 18, at = { { 1455, 43.5, 52.0 } } },
+    { name = "Ruins of Lordaeron", lo = 15, hi = 20, at = { { 1458, 72.5, 11.4 } } },
+    { name = "Excavation Site: Wetlands", lo = 24, hi = 29, at = { { 1437, 48.1, 56.5 } } },
+    { name = "City of Dalaran", lo = 28, hi = 33, at = { { 1421, 69.3, 45.6 } } },
+    { name = "The Drowned City", lo = 35, hi = 40, at = { { 1434, 21.0, 28.0 } } },
+    { name = "Krol'dok Stronghold", lo = 40, hi = 45, at = { { 2548, 37.5, 37.5 } } },
+    { name = "Alcaz Prison", lo = 48, hi = 53, at = { { 1445, 75.3, 14.1 } } },
+    { name = "Blackmaw Hold", lo = 55, hi = 60, at = { { 1447, 38.7, 33.4 }, { 1452, 66.6, 84.4 } } },
+    { name = "The Shaper's Terrace", lo = 58, hi = 60, at = { { 1449, 48.1, 6.1 } } },
+    -- classic
+    { name = "Ragefire Chasm", lo = 13, hi = 18, at = { { 1454, 52.0, 49.0 } } },
+    { name = "Wailing Caverns", lo = 17, hi = 24, at = { { 1413, 46.0, 36.0 } } },
+    { name = "The Deadmines", lo = 17, hi = 26, at = { { 1436, 42.4, 70.4 } } },
+    { name = "Shadowfang Keep", lo = 22, hi = 30, at = { { 1421, 42.6, 66.6 } } },
+    { name = "Blackfathom Deeps", lo = 24, hi = 32, at = { { 1440, 13.4, 12.8 } } },
+    { name = "The Stockade", lo = 24, hi = 32, at = { { 1453, 41.0, 57.0 } } },
+    { name = "Gnomeregan", lo = 29, hi = 38, at = { { 1426, 31.6, 36.9 } } },
+    { name = "Razorfen Kraul", lo = 29, hi = 38, at = { { 1413, 42.6, 88.5 } } },
+    { name = "Scarlet Monastery", lo = 30, hi = 46, at = { { 1420, 82.3, 33.4 } } },
+    { name = "Razorfen Downs", lo = 37, hi = 46, at = { { 1413, 50.0, 92.0 } } },
+    { name = "Uldaman", lo = 41, hi = 51, at = { { 1418, 42.6, 10.8 }, { 1418, 65.0, 43.0 } } },
+    { name = "Zul'Farrak", lo = 44, hi = 54, at = { { 1446, 39.5, 21.3 } } },
+    { name = "Maraudon", lo = 46, hi = 55, at = { { 1443, 29.0, 62.0 } } },
+    { name = "Sunken Temple", lo = 50, hi = 60, at = { { 1435, 69.6, 53.2 } } },
+    { name = "Blackrock Depths", lo = 52, hi = 60, at = { { 1427, 35.2, 84.2 }, { 1428, 29.0, 38.0 } } },
+    { name = "Dire Maul", lo = 54, hi = 60, at = { { 1444, 58.9, 41.5 } } },
+    { name = "Lower Blackrock Spire", lo = 55, hi = 60, at = { { 1427, 35.2, 84.2 }, { 1428, 29.0, 38.0 } } },
+    { name = "Scholomance", lo = 58, hi = 60, at = { { 1422, 69.8, 76.0 } } },
+    { name = "Stratholme", lo = 58, hi = 60, at = { { 1423, 30.9, 15.2 }, { 1423, 48.3, 21.8 } } },
+    { name = "Upper Blackrock Spire", lo = 59, hi = 60, at = { { 1427, 35.2, 84.2 }, { 1428, 29.0, 38.0 } } },
+    -- raids
+    { name = "Barrow Deeps", lo = 60, hi = 60, raid = true, at = { { 2482, 70.0, 62.0 }, { 1452, 52.8, 40.4 } } },
+    { name = "Hyjal Summit", lo = 60, hi = 60, raid = true, at = { { 2482, 89.0, 32.0 } } },
+    { name = "Onyxia's Lair", lo = 60, hi = 60, raid = true, at = { { 1445, 56.0, 71.0 } } },
+}
+table.sort(DUNGEONS, function(a, b)
+    if a.lo ~= b.lo then return a.lo < b.lo end
+    return a.name < b.name
+end)
 
-local function LoadDungeons()
-    if dungeons then return end
-    dungeons = {}
-    if type(GetLFGDungeonInfo) ~= "function" then return end
-    local seen = {}
-    for id = 1, 4000 do
-        local ok, name, typeID, _, minLevel, _, recLevel, _, _, _, _, _, _, maxPlayers = pcall(GetLFGDungeonInfo, id)
-        -- 0 dungeon (Forever), 1 dungeon, 2 raid; 4 zones and 5 battlegrounds skipped
-        if ok and name and (typeID == 0 or typeID == 1 or typeID == 2) and not seen[name] then
-            local level = (recLevel and recLevel > 0 and recLevel) or minLevel
-            if level and level > 0 then
-                seen[name] = true
-                dungeons[#dungeons + 1] = {
-                    name = name, level = level,
-                    raid = typeID == 2 or (type(maxPlayers) == "number" and maxPlayers > 5),
-                }
+local zoneNames = {}
+local function ZoneName(mapID)
+    if zoneNames[mapID] == nil then
+        local info = C_Map.GetMapInfo(mapID)
+        zoneNames[mapID] = info and info.name or false
+    end
+    return zoneNames[mapID] or "?"
+end
+
+-- The zone map you're in (climbing out of towns and caves).
+local function ZoneMapOf(mapID)
+    local id, guard = mapID, 0
+    while id and id ~= 0 and guard < 6 do
+        guard = guard + 1
+        local info = C_Map.GetMapInfo(id)
+        if not info then return mapID end
+        if not Enum.UIMapType or info.mapType <= Enum.UIMapType.Zone then return id end
+        id = info.parentMapID
+    end
+    return mapID
+end
+
+local function Coords(x, y) return ("|cffffffff%.1f, %.1f|r"):format(x, y) end
+
+local function DungeonName(d)
+    return d.raid and (d.name .. " |cffff8040(" .. (RAID or "Raid") .. ")|r") or d.name
+end
+
+-- ---------------------------------------------------------------------------
+-- Professions: GetProfessions where the client has it, else the skill lines
+-- under the Professions and Secondary Skills headers (classic-style).
+-- ---------------------------------------------------------------------------
+local function Professions()
+    local list = {}
+    if GetProfessions and GetProfessionInfo then
+        for _, index in pairs({ GetProfessions() }) do
+            local name, icon, rank, maxRank = GetProfessionInfo(index)
+            if name then list[#list + 1] = { name = name, icon = icon, rank = rank, max = maxRank } end
+        end
+    end
+    if #list == 0 and GetNumSkillLines and GetSkillLineInfo then
+        local wanted = { [TRADE_SKILLS or "Professions"] = true, [SECONDARY_SKILLS or "Secondary Skills"] = true }
+        local inside = false
+        for i = 1, GetNumSkillLines() do
+            local name, isHeader, _, rank, _, _, maxRank = GetSkillLineInfo(i)
+            if isHeader then
+                inside = wanted[name] or false
+            elseif inside and name then
+                list[#list + 1] = { name = name, rank = rank, max = maxRank }
             end
         end
     end
-    table.sort(dungeons, function(a, b)
-        if a.level ~= b.level then return a.level < b.level end
-        return a.name < b.name
-    end)
+    return list
 end
 
-local function EntrancesFor(mapID)
-    if not (C_EncounterJournal and C_EncounterJournal.GetDungeonEntrancesForMap) then return {} end
-    local ok, list = pcall(C_EncounterJournal.GetDungeonEntrancesForMap, mapID)
-    return ok and type(list) == "table" and list or {}
-end
+local GATHERING = {
+    { key = "herb", label = "Herbalism" },
+    { key = "mine", label = "Mining" },
+    { key = "skin", label = "Skinning" },
+    { key = "fish", label = "Fishing" },
+}
 
-local function LoadEntrances()
-    if entrances then return end
-    entrances = {}
-    if not (C_Map.GetMapChildrenInfo and Enum.UIMapType) then return end
-    local ok, zones = pcall(C_Map.GetMapChildrenInfo, 947, Enum.UIMapType.Zone, true)
-    if not ok or type(zones) ~= "table" then return end
-    for _, zone in ipairs(zones) do
-        for _, e in ipairs(EntrancesFor(zone.mapID)) do
-            if e.name and e.position then
-                local key = e.name:lower()
-                if not entrances[key] then
-                    entrances[key] = { mapID = zone.mapID, zone = zone.name, x = e.position.x * 100, y = e.position.y * 100 }
-                    entranceCount = entranceCount + 1
-                end
-            end
-        end
+-- A zone's skill text coloured against yours: red below its low end,
+-- yellow inside its range (or below a fishing figure: fish get away),
+-- green at or above its top. White without the skill, grey without a
+-- number ("No water").
+local function SkillText(text, skill)
+    local lo, hi = text:match("^(%d+)%-(%d+)")
+    lo = tonumber(lo or text:match("^(%d+)"))
+    hi = tonumber(hi) or lo
+    local colour = "ffffffff"
+    if not lo then colour = "ff808080"
+    elseif skill then
+        if skill >= hi then colour = "ff40ff40"
+        elseif skill >= lo or lo == hi then colour = "ffffd200"
+        else colour = "ffff4040" end
     end
+    return ("|c%s%s|r"):format(colour, text)
 end
 
-local function Coords(x, y) return ("|cffffffff%.0f, %.0f|r"):format(x, y) end
+-- Lines other files add under Zone Levels: fn(tip, mapID) (the Fishing
+-- module's fishing skill).
+addon.locationLines = addon.locationLines or {}
+function addon:AddLocationLine(fn) self.locationLines[#self.locationLines + 1] = fn end
 
 -- ---------------------------------------------------------------------------
 -- Tooltip
@@ -286,13 +396,56 @@ local function PlayerPosition(mapID)
     end
 end
 
+-- The header: the tracking button, the location bar and the calendar.
+local function HeaderSpan(btn)
+    local left = btn:GetLeft()
+    local right = btn:GetRight()
+    local tracking = MinimapCluster.Tracking
+    if tracking and tracking:IsShown() and tracking:GetLeft() then left = math.min(left, tracking:GetLeft()) end
+    local cal = _G.GameTimeFrame
+    if cal and cal:IsShown() and cal:GetRight() and cal:GetParent() == btn:GetParent() then
+        right = math.max(right, cal:GetRight())
+    end
+    return left, right
+end
+
+local tipSized = false
+
+-- Centred above the header and at least as wide as it.
+local function PlaceTooltip(tip, btn)
+    local left, right = HeaderSpan(btn)
+    if not (left and right) then return end
+    local ratio = btn:GetEffectiveScale() / tip:GetEffectiveScale()
+    local centre = (btn:GetLeft() + btn:GetRight()) / 2
+    tip:ClearAllPoints()
+    tip:SetPoint("BOTTOM", btn, "TOP", ((left + right) / 2 - centre) * ratio, 4)
+    local want = (right - left) * ratio
+    if tip.SetMinimumWidth then
+        -- the minimum is the text area's; grow it by what the frame lacks
+        tip:SetMinimumWidth(0)
+        tip:Show()
+        local lack = want - tip:GetWidth()
+        if lack > 0.5 then
+            tip:SetMinimumWidth(math.max(0, tip:GetWidth() - 20) + lack)
+            tip:Show()
+            lack = want - tip:GetWidth()
+            if math.abs(lack) > 0.5 then
+                tip:SetMinimumWidth(math.max(0, tip:GetWidth() - 20) + lack)
+                tip:Show()
+            end
+        end
+        tipSized = true
+    end
+end
+
 local function BuildTooltip(owner)
     local db = DB()
     local tip = GameTooltip
-    tip:SetOwner(owner, "ANCHOR_LEFT")
+    tip:SetOwner(owner, "ANCHOR_NONE")
     tip:ClearLines()
 
     local mapID = C_Map.GetBestMapForUnit("player")
+    local zoneMap = mapID and ZoneMapOf(mapID)
     local zone, sub = GetRealZoneText(), GetSubZoneText()
     local pvpText, pr, pg, pb = PvPLine()
 
@@ -309,55 +462,54 @@ local function BuildTooltip(owner)
         local lo, hi = ZoneLevels(mapID)
         if lo then tip:AddDoubleLine("Zone Levels", RangeText(lo, hi), 1, 0.82, 0, 1, 1, 1) end
     end
+    for _, fn in ipairs(addon.locationLines) do addon:SafeCall(fn, tip, zoneMap or mapID) end
 
-    if db.tipZoneDungeons and mapID then
-        LoadDungeons()
-        local levelOf = {}
-        for _, d in ipairs(dungeons) do levelOf[d.name:lower()] = d.level end
-        local list = EntrancesFor(mapID)
-        if #list > 0 then
-            Section(tip, "Dungeons In " .. zone)
-            for _, e in ipairs(list) do
-                local level = e.name and levelOf[e.name:lower()]
-                local c = level and LevelColor(level)
-                local right = e.position and Coords(e.position.x * 100, e.position.y * 100) or ""
-                if level then right = ("|c%s%d|r  %s"):format(Hex(c), level, right) end
-                tip:AddDoubleLine(e.name or "?", right, 1, 1, 1, 1, 1, 1)
+    local zoneData = db.tipGathering and mapID and ZoneData(mapID)
+    if zoneData then
+        local skills = {}
+        for _, p in ipairs(Professions()) do skills[p.name] = p.rank end
+        Section(tip, "Gathering")
+        for _, g in ipairs(GATHERING) do
+            local text = zoneData[g.key]
+            if text then tip:AddDoubleLine(g.label, SkillText(text, skills[g.label]), 1, 1, 1, 1, 1, 1) end
+        end
+    end
+
+    if db.tipZoneDungeons and zoneMap then
+        local first = true
+        for _, d in ipairs(DUNGEONS) do
+            for _, at in ipairs(d.at) do
+                if at[1] == zoneMap then
+                    if first then Section(tip, "Dungeons In " .. ZoneName(zoneMap)); first = false end
+                    tip:AddDoubleLine(DungeonName(d), Coords(at[2], at[3]) .. "  " .. RangeText(d.lo, d.hi), 1, 1, 1, 1, 1, 1)
+                    break
+                end
             end
         end
     end
 
     if db.tipLevelDungeons then
-        LoadDungeons()
-        LoadEntrances()
         local level = UnitLevel("player")
         local shown = 0
-        for _, d in ipairs(dungeons) do
+        for _, d in ipairs(DUNGEONS) do
             if shown >= db.dungeonCount then break end
-            if d.level >= level - 4 then
+            if d.hi >= level then
                 if shown == 0 then Section(tip, "Dungeons For Your Level") end
                 shown = shown + 1
-                local c = LevelColor(d.level)
-                local name = d.raid and (d.name .. " |cffff8040(" .. (RAID or "Raid") .. ")|r") or d.name
-                local where = entrances[d.name:lower()]
-                local right = ("|c%s%d|r"):format(Hex(c), d.level)
-                if where then right = ("|cffb0b0b0%s|r %s  %s"):format(where.zone, Coords(where.x, where.y), right) end
-                tip:AddDoubleLine(name, right, 1, 1, 1, 1, 1, 1)
+                local at = d.at[1]
+                tip:AddDoubleLine(DungeonName(d),
+                    ("|cffb0b0b0%s|r %s  %s"):format(ZoneName(at[1]), Coords(at[2], at[3]), RangeText(d.lo, d.hi)),
+                    1, 1, 1, 1, 1, 1)
             end
         end
     end
 
-    if db.tipProfessions and GetProfessions then
-        local first = true
-        for _, index in ipairs({ GetProfessions() }) do
-            if index then
-                local name, icon, rank, maxRank = GetProfessionInfo(index)
-                if name then
-                    if first then Section(tip, TRADE_SKILLS or "Professions"); first = false end
-                    tip:AddDoubleLine(("|T%s:14:14:0:0|t %s"):format(icon or 134400, name),
-                        ("%d / %d"):format(rank or 0, maxRank or 0), 1, 1, 1, 1, 1, 1)
-                end
-            end
+    if db.tipProfessions then
+        local list = Professions()
+        if #list > 0 then Section(tip, TRADE_SKILLS or "Professions") end
+        for _, p in ipairs(list) do
+            local name = p.icon and ("|T%s:14:14:0:0|t %s"):format(p.icon, p.name) or p.name
+            tip:AddDoubleLine(name, ("%d / %d"):format(p.rank or 0, p.max or 0), 1, 1, 1, 1, 1, 1)
         end
     end
 
@@ -367,6 +519,7 @@ local function BuildTooltip(owner)
         tip:AddDoubleLine("Right-Click", "Coordinates To Chat", GREY[1], GREY[2], GREY[3], GREY[1], GREY[2], GREY[3])
     end
     tip:Show()
+    PlaceTooltip(tip, owner)
 end
 
 local function CoordsToChat()
@@ -396,6 +549,13 @@ local function HookTooltip(btn)
         local db = DB()
         if db and db.tooltip then addon:SafeCall(BuildTooltip, self) end
     end)
+    -- GameTooltip is everyone's: give its minimum width back.
+    btn:HookScript("OnLeave", function()
+        if tipSized and GameTooltip.SetMinimumWidth then
+            GameTooltip:SetMinimumWidth(0)
+            tipSized = false
+        end
+    end)
     -- The game's OnClick (world map) takes left clicks only; the right
     -- button reaches OnMouseUp.
     btn:HookScript("OnMouseUp", function(_, mouseButton)
@@ -415,18 +575,25 @@ function addon:ApplyMinimap()
 end
 
 addon:RegisterCommand("location", function()
-    LoadDungeons()
-    LoadEntrances()
     local btn = Button()
     local mapID = C_Map.GetBestMapForUnit("player")
     addon:Print(("Location bar %s, base width %s, text width %s"):format(
         btn and ("%dx%d"):format(btn:GetWidth(), btn:GetHeight()) or "none",
         tostring(base and base.w), tostring(MinimapZoneText and math.floor(MinimapZoneText:GetWidth()))))
     local lo, hi = ZoneLevels(mapID)
-    addon:Print(("Map %s, zone levels %s"):format(tostring(mapID), lo and (lo .. "-" .. hi) or "unknown"))
-    addon:Print(("%d dungeons in the dungeon finder, %d entrances on the world map, %d in this zone"):format(
-        #dungeons, entranceCount, mapID and #EntrancesFor(mapID) or 0))
-end, "List the minimap location bar's size and the dungeon data found (testing)")
+    addon:Print(("Map %s (zone map %s), zone levels %s, gathering data %s"):format(tostring(mapID),
+        tostring(mapID and ZoneMapOf(mapID)), lo and (lo .. "-" .. hi) or "unknown", ZoneData(mapID) and "yes" or "no"))
+    local profs = {}
+    for _, p in ipairs(Professions()) do profs[#profs + 1] = ("%s %s/%s"):format(p.name, tostring(p.rank), tostring(p.max)) end
+    addon:Print(("Professions (%s): %s"):format(
+        (GetProfessions and select("#", GetProfessions()) > 0) and "GetProfessions" or (GetNumSkillLines and "skill lines" or "none"),
+        #profs > 0 and table.concat(profs, ", ") or "none found"))
+    if btn and btn:GetLeft() then
+        local l, r = HeaderSpan(btn)
+        addon:Print(("Header %d px wide, tooltip scale %.2f vs header %.2f"):format(r - l,
+            GameTooltip:GetEffectiveScale(), btn:GetEffectiveScale()))
+    end
+end, "List the minimap location bar, zone data and professions found (testing)")
 
 -- ---------------------------------------------------------------------------
 -- Settings: the Minimap tab
@@ -474,12 +641,15 @@ function addon:BuildMinimapTab(page)
     get, set = Option("tipLevels")
     page:Checkbox({ label = "Zone Levels", icon = "Spell_Holy_BorrowedTime", get = get, set = set,
         description = "The zone's level range, coloured for your level. Shown for the zones whose range is known." })
+    get, set = Option("tipGathering")
+    page:Checkbox({ label = "Gathering", icon = "Trade_Fishing", get = get, set = set,
+        description = "The zone's Herbalism, Mining and Skinning skill range and the Fishing skill at which no fish get away. With the profession: red is below the zone, yellow inside it (or fish getting away), green all of it." })
     get, set = Option("tipZoneDungeons")
     page:Checkbox({ label = "Dungeons In This Zone", icon = "INV_Misc_Key_03", get = get, set = set,
-        description = "The dungeon entrances the world map shows in this zone, with their level and coordinates." })
+        description = "The dungeons and raids whose entrance is in this zone, with its coordinates and their level range." })
     get, set = Option("tipLevelDungeons")
     page:Checkbox({ label = "Dungeons For Your Level", icon = "Ability_Hunter_EagleEye", get = get, set = set,
-        description = "The dungeon finder's dungeons from a few levels below yours upwards, with their recommended level, and the zone and coordinates of the entrance where the game has them." })
+        description = "The next dungeons and raids you haven't outlevelled, lowest first, with their level range, and the zone and coordinates of the entrance." })
     get, set = Option("dungeonCount")
     page:Slider({ label = "Dungeons Listed", icon = "INV_Misc_Note_01", min = 1, max = 15, step = 1, format = "%d",
         get = get, set = set, description = "How many dungeons Dungeons For Your Level lists." })
