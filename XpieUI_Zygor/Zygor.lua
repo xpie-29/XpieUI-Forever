@@ -73,7 +73,7 @@ end
 -- Bottom row (step counter and icons), like the RestedXP module's label rows.
 local ROW_HEIGHT      = 14
 local ROW_ART_HEIGHT  = 18   -- section-header art squeezed to suit a 9pt line
-local ROW_FONT_SIZE   = 9
+local ROW_FONT_SIZE   = 12   -- the step number (was 9; 3 sizes up so it stands out)
 local ROW_BUTTON      = 12   -- icon buttons: 12px box, 1px inset = 10px glyph
 local ROW_INSET       = 1
 local STEP_COLOR      = { 0x20 / 255, 0x20 / 255, 0x20 / 255 }   -- Zygor Starlight's step colour
