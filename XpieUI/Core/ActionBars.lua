@@ -411,7 +411,7 @@ function addon:BuildActionBarsTab(page)
                 get = function() return Cfg().artPad end,
                 set = function(value) Cfg().artPad = value; Changed() end })
             page:Slider({ label = "Scale", icon = "Ability_Warrior_Charge", min = 50, max = 150, step = 1, format = "%d%%",
-                description = "The whole bar, in 1% steps on top of Edit Mode's Icon Size (which jumps 10%). It grows from where Edit Mode anchors it; nudge it in Edit Mode after. Not in combat.",
+                description = "The whole bar, in 1% steps on top of Edit Mode's Icon Size (which jumps 10%). It grows from where Edit Mode anchors it; nudge it in Edit Mode after. Not on bars 4 and 5 (the right-side bars): the game puts their scale back whenever a bar shows or hides, in combat too, where it can't be set again. Use another bar for a scaled one.",
                 get = function() return Cfg().scale end,
                 set = function(value) Cfg().scale = value; Changed() end })
         end
