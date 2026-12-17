@@ -260,7 +260,10 @@ local PVP_TEXT = {
 }
 
 local function PvPLine()
-    local pvpType, _, faction = GetZonePVPInfo()
+    -- a global on older clients, C_PvP's on newer ones (Forever)
+    local getInfo = (C_PvP and C_PvP.GetZonePVPInfo) or _G.GetZonePVPInfo
+    if not getInfo then return end
+    local pvpType, _, faction = getInfo()
     if PVP_TEXT[pvpType] then return unpack(PVP_TEXT[pvpType]) end
     if (pvpType == "friendly" or pvpType == "hostile") and faction and FACTION_CONTROLLED_TERRITORY then
         local r, g, b = 0.1, 1, 0.1
@@ -371,11 +374,15 @@ local function CoordsToChat()
     local x, y = PlayerPosition(mapID)
     if not x then return end
     local text = ("%s (%.1f, %.1f)"):format(GetMinimapZoneText() or GetRealZoneText() or "", x, y)
-    local box = ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow()
+    -- globals on older clients, ChatFrameUtil's on newer ones
+    local util = _G.ChatFrameUtil
+    local getActive = _G.ChatEdit_GetActiveWindow or (util and util.GetActiveWindow)
+    local openChat = _G.ChatFrame_OpenChat or (util and util.OpenChat)
+    local box = getActive and getActive()
     if box then
         box:Insert(text)
-    elseif ChatFrame_OpenChat then
-        ChatFrame_OpenChat(text)
+    elseif openChat then
+        openChat(text)
     end
 end
 
