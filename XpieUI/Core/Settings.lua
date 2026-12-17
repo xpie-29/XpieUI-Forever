@@ -71,13 +71,13 @@ local function BuildTweaksTab(page)
     })
     page:Slider({
         label = "Rows", icon = "INV_Misc_Bag_10", min = 1, max = 20, step = 1, format = "%d",
-        description = "How tall the drawer's grid is, counting the chest button's own row: the first column goes up from the chest, every other column starts level with it, to its left.",
+        description = "How tall the drawer's grid can get, counting the chest button's own row. With more buttons than the grid holds, the rows grow wider instead.",
         get = function() return XpieUIDB.tweaks.drawerRows end,
         set = function(value) XpieUIDB.tweaks.drawerRows = value; addon:SettingsChanged() end,
     })
     page:Slider({
         label = "Columns", icon = "INV_Misc_Bag_08", min = 1, max = 10, step = 1, format = "%d",
-        description = "How wide the drawer's grid is, counting the chest button's column. Buttons fill a column before the next one. With more buttons than the grid holds, the columns grow taller.",
+        description = "How wide each row of the drawer is, counting the chest button. Buttons fill the chest's row first, then the next row up (or down) starts level with the chest.",
         get = function() return XpieUIDB.tweaks.drawerColumns end,
         set = function(value) XpieUIDB.tweaks.drawerColumns = value; addon:SettingsChanged() end,
     })

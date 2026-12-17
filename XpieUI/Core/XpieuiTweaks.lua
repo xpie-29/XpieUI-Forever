@@ -39,7 +39,7 @@ addon.defaults.tweaks = {
     bagsFolded = true,
     bagFront = true,          -- the bag bar a layer above action bar 1 (its gryphons)
     addonDrawer = false,      -- the addon button drawer (AddonBar.lua)
-    drawerRows = 9,           -- its grid, the chest button at the bottom right cell
+    drawerRows = 9,           -- its grid (rows filled first), the chest button in the first cell
     drawerColumns = 2,
     drawerLocked = true,      -- unlocked: the chest moves by left-drag; drawerPos = where it was put (nil: by the micro menu)
     drawerGrowX = "LEFT",     -- the grid's columns from the chest: LEFT or RIGHT

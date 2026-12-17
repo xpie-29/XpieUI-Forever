@@ -490,9 +490,9 @@ local function FadeCompartment(fade)
 end
 
 -- A grid of the Tweaks tab's rows and columns with the chest button in its
--- bottom right cell (1x1): column 1 goes up from the chest, the columns to
--- its left start level with the chest. Buttons fill a column (bottom up)
--- before the next one; more buttons than cells make every column taller.
+-- first cell (1x1): row 1 goes sideways from the chest, the rows above (or
+-- below) start level with it. Buttons fill a row before the next one; more
+-- buttons than cells make every row wider.
 -- Cells are a micro button less the overlap apart (as the micro menu).
 -- Minimap buttons and compartment entries together, by name.
 Layout = function()
@@ -509,14 +509,14 @@ Layout = function()
     placed = items
 
     local t = Tweaks()
-    local columns = math.max(1, t.drawerColumns or 2)
-    local rows = math.max(1, t.drawerRows or 9, math.ceil((#items + 1) / columns))
+    local rows = math.max(1, t.drawerRows or 9)
+    local columns = math.max(1, t.drawerColumns or 2, math.ceil((#items + 1) / rows))
     local w = (MICRO_W - MICRO_OVERLAP) * (t.drawerGrowX == "RIGHT" and 1 or -1)
     local h = (MICRO_H - MICRO_OVERLAP) * (t.drawerGrowY == "DOWN" and -1 or 1)
     guard = true
     for n, item in ipairs(items) do
         local cell = n            -- cell 0 is the chest's
-        local col, row = math.floor(cell / rows), cell % rows
+        local col, row = cell % columns, math.floor(cell / columns)
         item.frame:SetSize(math.abs(w), math.abs(h))
         item.frame:ClearAllPoints()
         item.frame:SetPoint("CENTER", drawer, "CENTER", col * w, row * h)
