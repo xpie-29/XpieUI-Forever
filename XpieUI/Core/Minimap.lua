@@ -139,6 +139,17 @@ local ZONE_LEVELS = {
     [1444] = { 40, 50 }, [1446] = { 40, 50 }, [1447] = { 45, 55 },    -- Feralas, Tanaris, Azshara
     [1448] = { 48, 55 }, [1449] = { 48, 55 },                         -- Felwood, Un'Goro
     [1451] = { 55, 60 }, [1452] = { 55, 60 },                         -- Silithus, Winterspring
+    -- WoW Forever
+    [2521] = { 1, 12 },                                               -- Zephras Isle
+}
+
+-- Forever's zones by name (their map IDs aren't all known yet).
+local ZONE_LEVELS_BY_NAME = {
+    ["Zephras Isle"] = { 1, 12 },
+    ["Riverglades"] = { 35, 45 },
+    ["Shen'dralas"] = { 41, 45 },
+    ["Mount Hyjal"] = { 55, 60 },
+    ["Hyjal"] = { 55, 60 },
 }
 
 local function ZoneLevels(mapID)
@@ -151,6 +162,8 @@ local function ZoneLevels(mapID)
         end
         if ZONE_LEVELS[id] then return ZONE_LEVELS[id][1], ZONE_LEVELS[id][2] end
         local info = C_Map.GetMapInfo(id)
+        local named = info and ZONE_LEVELS_BY_NAME[info.name]
+        if named then return named[1], named[2] end
         -- only climb out of sub-maps (towns, caves) to their zone
         if not info or (Enum.UIMapType and info.mapType <= Enum.UIMapType.Zone) then break end
         id = info.parentMapID
