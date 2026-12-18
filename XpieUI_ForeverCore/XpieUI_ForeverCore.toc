@@ -1,0 +1,18 @@
+## Interface: 16001
+## Title: XpieUI: ForeverCore
+## Notes: cjber's Forever addons (built on ForeverCore) in XpieUI: one ForeverCore settings page, a tab per addon. Tweaks Forever: the range strip's place, size, art and labels.
+## Author: Xpie
+## Version: 0.13.0
+## Dependencies: XpieUI
+## OptionalDeps: ForeverCore, TweaksForever, ShortestPathForever
+# The Forever addons load first (OptionalDeps and alphabetical); their frames
+# are built later, at login.
+## IconTexture: Interface\Icons\Trade_Engineering
+## Category-enUS: User Interface
+## Group: XpieUI
+
+# ForeverCore.lua: the settings page and its tabs. Then one file per Forever
+# addon (its tab), each running only while its addon is loaded.
+ForeverCore.lua
+TweaksForever.lua
+ShortestPath.lua

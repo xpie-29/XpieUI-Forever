@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: XpieUI: Questie
+## Notes: Questie's quest tracker in the native look: the quest tracker's header bar with your own text, the background of your choice, and its buttons outside the background. Needs Questie.
+## Author: Xpie
+## Version: 0.13.0
+## Dependencies: XpieUI
+## OptionalDeps: Questie, ForeverCore
+# Questie builds its tracker after login; this module finds it then.
+## IconTexture: Interface\Icons\INV_Misc_Book_08
+## Category-enUS: User Interface
+## Group: XpieUI
+
+Questie.lua
+ForeverTracker.lua

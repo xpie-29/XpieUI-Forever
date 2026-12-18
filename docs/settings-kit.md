@@ -41,7 +41,7 @@ Colours OpenMap uses on top of Blizzard's art:
 
 | Ours today | Kit |
 |---|---|
-| `DialogBorderTranslucentTemplate` window, "XpieUI Forever" title | Map-window nine-slice, rock background, title in its title bar |
+| `DialogBorderTranslucentTemplate` window, "XpieUI" title | Map-window nine-slice, rock background, title in its title bar |
 | Red Game Menu buttons in a sidebar, one per module | Minimal tabs across the top (or keep a sidebar for modules, with tabs for each module's own sections; see open questions) |
 | Inner `OptionsFrame` boxes around sidebar and page | No inner boxes; sections are marked by heading + rule |
 | `Header` (gold text) | `Section`: Head-colour text and bronze rule |
@@ -56,7 +56,7 @@ Colours OpenMap uses on top of Blizzard's art:
 Built on the current page kit so modules change little:
 
 ```lua
-local win  = XpieUI:NewWindow({ title = "XpieUI Forever", version = addon.version,
+local win  = XpieUI:NewWindow({ title = "XpieUI", version = addon.version,
                                 width = 700, resizable = true })
 local tab  = win:Tab("Look")                 -- MinimalTabTemplate
 tab:Section("Unexplored areas")              -- heading + bronze rule

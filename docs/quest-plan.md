@@ -1,4 +1,4 @@
-# XpieUI-Forever: Quest plugin (native quest windows)
+# XpieUI: Quest plugin (native quest windows)
 
 ## Decision
 
@@ -37,7 +37,7 @@ Not used: the Parchment addon, its 6 MB of masks, the quest-look hand-off, Guide
 
 ## The plugin
 
-- **Files:** `XpieUI-Forever_Quest/` (its own addon since 0.11; was `Plugins/Quest/`) holds `Quest.lua` (registration, settings, status), `Choice.lua` (the choice window), `Position.lua`, `Fonts.lua`, `HideUI.lua`, `Camera.lua`, `Keys.lua`, `Badges.lua`, `Spoken.lua` (setting and controls row), `SpokenWords.lua` (word highlighting, Spoken's player) and `SpokenBox.lua` (the small box).
+- **Files:** `XpieUI_Quest/` (its own addon since 0.11; was `Plugins/Quest/`) holds `Quest.lua` (registration, settings, status), `Choice.lua` (the choice window), `Position.lua`, `Fonts.lua`, `HideUI.lua`, `Camera.lua`, `Keys.lua`, `Badges.lua`, `Spoken.lua` (setting and controls row), `SpokenWords.lua` (word highlighting, Spoken's player) and `SpokenBox.lua` (the small box).
 - **Registration:** `RegisterPlugin("quest", {...})` with no target addon, because it works on Blizzard's own windows.
 - **If an incompatible addon is loaded,** the user picks which quest module to use (section 0).
 
@@ -45,7 +45,7 @@ Not used: the Parchment addon, its 6 MB of masks, the quest-look hand-off, Guide
 
 Some addons replace Blizzard's quest and gossip windows, and this module works on those windows, so the two can't run together.
 
-**The list:** `INCOMPATIBLE` in the shell's `Core/Plugins.lua`, under the module's folder name (`XpieUI-Forever_Quest`), by addon folder name. It lives in the shell because the General page needs it while the Quest module is off and not loaded; `Quest.lua` reads its own entry (`GetIncompatible`). To cover another addon, add its folder name there; the choice window, the Quest Module setting, the General page's switch and the status line all follow. The names appear nowhere else in the code, only in that list and in the text the player reads.
+**The list:** `INCOMPATIBLE` in the shell's `Core/Plugins.lua`, under the module's folder name (`XpieUI_Quest`), by addon folder name. It lives in the shell because the General page needs it while the Quest module is off and not loaded; `Quest.lua` reads its own entry (`GetIncompatible`). To cover another addon, add its folder name there; the choice window, the Quest Module setting, the General page's switch and the status line all follow. The names appear nowhere else in the code, only in that list and in the text the player reads.
 
 **When the choice appears:** at login or reload, if any listed addon is loaded and the Quest plugin is enabled.
 - Until the user chooses, the Quest plugin stays inactive (no hooks, no keys, no camera) and the other addon works as normal.
@@ -99,7 +99,7 @@ All three are 338 px wide "left area" panels, so one top-left point fits every o
 
 - **Moving:** dragging the title bar of any of them moves the shared point, and the window that's open moves with it.
   - The controller cursor wasn't confirmed to drag (the probe's working drag used the mouse). So the Quest page gets a **Move Windows** button: the quest window appears at the shared point, the D-pad nudges it (holding moves faster), A saves and B cancels. It uses our own gamepad handler, as the XpieUI settings window does.
-- **Saving:** the point is saved in `XpieUIForeverDB`, so it survives reload, logout, exit and restart. WoW writes saved variables on logout, reload and normal exit. A crash loses only moves made since the last reload.
+- **Saving:** the point is saved in `XpieUIDB`, so it survives reload, logout, exit and restart. WoW writes saved variables on logout, reload and normal exit. A crash loses only moves made since the last reload.
 - **Staying on screen:** the point is clamped to the screen, so it is still valid after a resolution or UI-scale change.
 - **Native positioning:** Blizzard's panel manager still decides when a window opens. We only move it afterwards, through the `SetPoint` post-hook XpieHUD used. We never write `UIPanelWindows` and never call `ShowUIPanel`.
 - **Moving in combat** works (these panels aren't protected on Forever). The probe confirms it.
@@ -196,9 +196,9 @@ One fixed behaviour, the user's chosen setup: zoom in on the speaker, turn to th
 5. **Put it back** when the window closes: everything eases back the same way, then every saved value is set exactly.
    - **Gossip → quest:** going from gossip to a quest page counts as one conversation (0.15 s grace), so the camera doesn't bounce. A window reopened while easing back carries on from there.
    - **Combat and logout:** everything is restored at once. After combat, if the window is still open, it eases in again (as Hide UI does).
-   - **Crash:** saved variables only reach disk at logout, so a backup made mid-conversation is never on disk after a crash. Instead, every clean logout saves the player's own values (`cameraBaseline`). At the next load, whether or not the module is on (the save and the recovery run in the shell, `Core/CameraRecovery.lua`, so they work while the module is off and not loaded), a setting that differs from the baseline and holds a value the camera sets is put back. Whether the client keeps camera settings through a crash at all is not verified.
+   - **Crash:** saved variables only reach disk at logout, so a backup made mid-conversation is never on disk after a crash. Instead, every clean logout saves the player's own values (`cameraBaseline`). At the next load of the module (the save and the recovery are in its `CameraRecovery.lua`; if the module is turned off after a crash, nothing is put back until it is on again), a setting that differs from the baseline and holds a value the camera sets is put back. Whether the client keeps camera settings through a crash at all is not verified.
 6. **Mounted and shapeshifted:** mounted, the shoulder offset is scaled so the speaker stays clear of the window; druid forms use their own offsets. It works in instances too.
-7. **Camera addons** (`CAMERA_ADDONS` in the shell's `Core/CameraRecovery.lua`, for now DynamicCam): the camera stands down while one is loaded or enabled, and crash recovery leaves their settings alone.
+7. **Camera addons** (`CAMERA_ADDONS` in the Quest module's `CameraRecovery.lua`, for now DynamicCam): the camera stands down while one is loaded or enabled, and crash recovery leaves their settings alone.
 
 **Blizzard's experimental-camera warning popup:** players never see it.
 - **The call:** `GameEvent.UnregisterInternalEvent("EXPERIMENTAL_CVAR_CONFIRMATION_NEEDED")`. `GameEvent.UnregisterInternalEvent` is Blizzard's own function (`Blizzard_Game/Shared/EventRouting.lua:25`) for removing one of its internal event handlers, which is where Forever's popup comes from.
@@ -224,7 +224,7 @@ Either colour can also be **Class Colour** (stored as `"class"`, the player's cl
 - **On:** Spoken's controls sit at the top of our window, the words are highlighted in our window's text, and the small tooltip-style box takes over when the window closes mid-line.
 - **Off:** none of that is drawn. We call `Spoken:SetPlayerHost(nil)`, and Spoken works exactly as it does on its own: its own player window and subtitles, its own settings.
 
-It's built on Spoken's documented public API (`Spoken/API.lua`, `API_VERSION` 1). The hard requirement is `Spoken:IsCompatible(1)`, and every optional call checks first that the field exists, as Spoken's docs ask. The file is `XpieUI-Forever_Quest/Spoken.lua`.
+It's built on Spoken's documented public API (`Spoken/API.lua`, `API_VERSION` 1). The hard requirement is `Spoken:IsCompatible(1)`, and every optional call checks first that the field exists, as Spoken's docs ask. The file is `XpieUI_Quest/Spoken.lua`.
 
 **How Spoken highlights today** (read from the source):
 - **Colours:** there are only two: deep red `#9c1a1a` on light (parchment) text and gold `#ffd100` on dark text (`Spoken/UI/WordMarks.lua:21-22`).
@@ -320,6 +320,6 @@ Each delivery: deploy, test in game with keyboard & mouse and with the controlle
 - **Taint from moving Blizzard panels** under the controller UI. XpieHUD's method ran on Forever, but probably not with the controller UI on. Delivery 0 tests it before anything is built. If it taints, the fallback is to move windows only out of combat, or only in keyboard & mouse mode, and the user decides.
 - **Font sizes.** Bigger fonts show more scrolling inside Blizzard's fixed window. Some lists (city guards) at 150% may get long. That's acceptable, since the window size stays native.
 - **Camera.**
-  - It changes several camera settings. A crash or a disconnect mid-conversation could leave them changed, so their saved values are kept in `XpieUIForeverDB` and restored at the next login.
+  - It changes several camera settings. A crash or a disconnect mid-conversation could leave them changed, so their saved values are kept in `XpieUIDB` and restored at the next login.
   - Camera addons such as DynamicCam would fight it, so the camera turns itself off if one is loaded.
 - **Spoken.** The highlight uses Spoken's public alignment helper, so it should survive Spoken updates. The row helper is marked "additive" and is checked for before use.

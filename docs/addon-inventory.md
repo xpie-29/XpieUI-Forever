@@ -3,7 +3,7 @@
 The addons in the test AddOns folder, sorted by what an XpieUI module would
 do for them. Taken on 2026-11-29 from each addon's code (frames, backdrops,
 fonts, templates, settings registration), not from playing with it, so a few
-calls are marked uncertain. `XpieUI-Forever*` is skipped; sub-addons and
+calls are marked uncertain. `XpieUI*` is skipped; sub-addons and
 data or audio packs are listed under their parent.
 
 **Treatment** means the addon draws its own windows, frames, fonts or art
@@ -23,8 +23,8 @@ means it has a settings menu a module could move onto the settings kit.
 
 | Addon | What it is | Surfaces to treat | Settings | Notes |
 |---|---|---|---|---|
-| ZygorGuidesViewerForever | Leveling guides | Guide window, steps, menus, tooltips, fonts | AceConfig | XpieUI-Forever_Zygor |
-| RXPGuides | RestedXP guides | Guide window, item/target buttons, menus, fonts | AceConfig | XpieUI-Forever_RestedXP |
+| ZygorGuidesViewerForever | Leveling guides | Guide window, steps, menus, tooltips, fonts | AceConfig | XpieUI_Zygor |
+| RXPGuides | RestedXP guides | Guide window, item/target buttons, menus, fonts | AceConfig | XpieUI_RestedXP |
 | OneForAll | All-in-one companion (dungeons, loot, talents, books, professions, pets) | Big tabbed main window, popups, dungeon map, run tracker, info bar, minimap button, tooltips | Its own Settings tab in the main window | Builds on `BasicFrameTemplateWithInset`, then hides its NineSlice and draws its own skin; 48 `SetFont` |
 | ForeverDungeonJournal | Dungeon boss/loot/quest journal | Journal window, quest-row menus, cards, tooltips | Blizzard Settings (canvas) | Dialog and tooltip backdrops throughout (645), own art |
 | ForeverFishing | Fishing helper and journal | Hand-drawn windows: a 1148×768 settings window, journal, flyouts, catch recap | Its own custom options window (plus a Blizzard page that opens it) | A settings window to move onto the kit |

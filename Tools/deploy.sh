@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copy the addons into WoW Forever's AddOns folder, replacing what's there:
-# the XpieUI-Forever shell and every XpieUI-Forever_* module in the repo root
+# the XpieUI shell and every XpieUI_* module in the repo root
 # (each folder holding a .toc of the same name).
 # Usage: Tools/deploy.sh   (override the target with WOW_FOREVER_ADDONS=...)
 # Works on macOS/Linux (rsync) and Windows Git Bash (robocopy).
@@ -42,12 +42,37 @@ mirror() {
     fi
 }
 
+# The folders' names before 0.13 (XpieUI-Forever, XpieUI-Forever_*): remove
+# them, or WoW loads the old copies beside the new ones.
+for old in "$ADDONS"/XpieUI-Forever "$ADDONS"/XpieUI-Forever_*; do
+    [ -d "$old" ] || continue
+    rm -rf "$old"
+    echo "Removed old $(basename "$old")"
+done
+# A module the repo no longer has (renamed or merged, e.g. XpieUI_FishingLog
+# into XpieUI_Fishing): remove it, or its old copy loads too.
+for old in "$ADDONS"/XpieUI_*; do
+    [ -d "$old" ] || continue
+    [ -d "$ROOT/$(basename "$old")" ] && continue
+    rm -rf "$old"
+    echo "Removed $(basename "$old") (no longer in the repo)"
+done
+
 deployed=0
-for src in "$ROOT"/XpieUI-Forever "$ROOT"/XpieUI-Forever_*; do
+for src in "$ROOT"/XpieUI "$ROOT"/XpieUI_*; do
     [ -d "$src" ] || continue
     name="$(basename "$src")"
     toc="$src/$name.toc"
     [ -f "$toc" ] || { echo "Skipping $name: no $name.toc" >&2; continue; }
+    # Per-version tocs (name_Mainline.toc etc.) should load the same files as
+    # the base toc unless a version needs its own; say so when they differ.
+    for flavor in "$src/$name"_*.toc; do
+        [ -f "$flavor" ] || continue
+        if ! diff -q <(grep -v '^#' "$toc" | tr -d '\r' | grep -v '^$') \
+                     <(grep -v '^#' "$flavor" | tr -d '\r' | grep -v '^$') >/dev/null; then
+            echo "Note: $(basename "$flavor") loads different files from $name.toc" >&2
+        fi
+    done
     mirror "$src" "$ADDONS/$name"
     version="$(grep -m1 '^## Version:' "$toc" | sed 's/^## Version:[[:space:]]*//' | tr -d '\r')"
     echo "Deployed $name $version"

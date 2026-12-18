@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: XpieUI: RestedXP Guides
+## Notes: RestedXP Guides' guide window in the native WoW Forever style. Needs RXPGuides.
+## Author: Xpie
+## Version: 0.13.0
+## Dependencies: XpieUI
+## OptionalDeps: RXPGuides
+# RXPGuides loads first, so its guide window exists when this module loads.
+## IconTexture: Interface\Icons\INV_Misc_Book_08
+## Category-enUS: User Interface
+## Group: XpieUI
+
+RestedXP.lua
+V2.lua

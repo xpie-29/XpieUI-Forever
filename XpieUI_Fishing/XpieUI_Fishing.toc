@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: XpieUI: Fishing
+## Notes: The Fishing Log's fishing window in the game's own style: frame style, background colour and opacity, a plain icon frame, frenzy glow on or off. Needs The Fishing Log.
+## Author: Xpie
+## Version: 0.13.0
+## Dependencies: XpieUI
+## OptionalDeps: TheFishingLog
+# The Fishing Log loads first: its addon table exists when this file runs;
+# its window is built later, the first time it opens.
+## IconTexture: Interface\Icons\Trade_Fishing
+## Category-enUS: User Interface
+## Group: XpieUI
+
+FishingLog.lua
